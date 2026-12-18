@@ -1,4 +1,5 @@
 #include "plateau_geo_reference.h"
+#include <cmath>
 
 using namespace godot;
 using namespace plateau::geometry;
@@ -70,6 +71,25 @@ Vector3 PLATEAUGeoReference::unproject(const Vector3 &xyz) const {
     return Vector3(result.latitude, result.longitude, result.height);
 }
 
+PackedVector2Array PLATEAUGeoReference::map_uvs(const PackedVector3Array &points, const Transform3D &transform,
+        double south, double west, double north, double east) const {
+    PackedVector2Array result;
+    auto mercator = [](double lat) {
+        return std::asinh(std::tan(CLAMP(lat, -85.05112878, 85.05112878) * Math_PI / 180.0));
+    };
+    const double top = mercator(north);
+    const double height = top - mercator(south);
+    ERR_FAIL_COND_V(!geo_reference_ || height <= 0 || east <= west, result);
+    result.resize(points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        const auto p = transform.xform(points[i]);
+        const auto geo = geo_reference_->unproject(TVec3d(p.x, p.y, p.z));
+        // North maps to the top row of a Godot image.
+        result.set(i, Vector2((geo.longitude - west) / (east - west), (top - mercator(geo.latitude)) / height));
+    }
+    return result;
+}
+
 void PLATEAUGeoReference::update_native() {
     TVec3d ref_point(reference_point_.x, reference_point_.y, reference_point_.z);
     CoordinateSystem coord_sys = static_cast<CoordinateSystem>(coordinate_system_);
@@ -102,6 +122,8 @@ void PLATEAUGeoReference::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_coordinate_system", "system"), &PLATEAUGeoReference::set_coordinate_system);
     ClassDB::bind_method(D_METHOD("get_coordinate_system"), &PLATEAUGeoReference::get_coordinate_system);
     ADD_PROPERTY(PropertyInfo(Variant::INT, "coordinate_system", PROPERTY_HINT_ENUM, "ENU,WUN,ESU,EUN"), "set_coordinate_system", "get_coordinate_system");
+
+    ClassDB::bind_method(D_METHOD("map_uvs", "points", "transform", "south", "west", "north", "east"), &PLATEAUGeoReference::map_uvs);
 
     // Conversion methods
     ClassDB::bind_method(D_METHOD("project", "lat_lon_height"), &PLATEAUGeoReference::project);

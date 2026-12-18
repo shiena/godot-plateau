@@ -1774,33 +1774,8 @@ func _remap_mesh_uvs_to_geographic(mesh: Mesh, min_lat: float, max_lat: float, m
 		if vertices.is_empty():
 			continue
 
-		# Calculate new UVs based on vertex positions converted to geographic coordinates
-		# Using libplateau's Extent::uvAt() formula:
-		#   - Southwest corner (min_lat, min_lon) = UV(0, 0)
-		#   - Northeast corner (max_lat, max_lon) = UV(1, 1)
-		#   - U = (lon - min_lon) / (max_lon - min_lon)
-		#   - V = (lat - min_lat) / (max_lat - min_lat)
-		#
-		# However, in the combined tile texture:
-		#   - North (max_lat) is at the top (V=0 in texture coords)
-		#   - South (min_lat) is at the bottom (V=1 in texture coords)
-		# So we invert V: V_texture = 1.0 - V_extent
-
-		var new_uvs = PackedVector2Array()
-		new_uvs.resize(vertices.size())
-
-		for i in range(vertices.size()):
-			var world_pos = mesh_transform * vertices[i]
-			var geo = geo_reference.unproject(world_pos)  # Returns Vector3(lat, lon, height)
-
-			# Calculate UV using Extent::uvAt() formula with V inverted for texture coords
-			var u = (geo.y - min_lon) / lon_range  # Longitude -> U
-			var v = 1.0 - (geo.x - min_lat) / lat_range  # Latitude -> V (inverted for texture)
-
-			new_uvs[i] = Vector2(u, v)
-
-		# Update UVs in the arrays
-		arrays[Mesh.ARRAY_TEX_UV] = new_uvs
+		arrays[Mesh.ARRAY_TEX_UV] = geo_reference.map_uvs(
+			vertices, mesh_transform, min_lat, min_lon, max_lat, max_lon)
 
 		# Add surface to new mesh
 		new_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
