@@ -2,6 +2,9 @@
 #include "plateau_platform.h"
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <cmath>
+#include <map>
+#include <algorithm>
+#include <limits>
 
 #ifndef PLATEAU_MOBILE_PLATFORM
 #include <plateau/height_map_alighner/height_map_aligner.h>
@@ -15,6 +18,50 @@ using namespace godot;
 // Type aliases for file-local types
 using HeightMapFrame = plateau::heightMapAligner::HeightMapFrame;
 using HeightMapAligner = plateau::heightMapAligner::HeightMapAligner;
+
+// Split before alignment so UV1 is interpolated while UV4 remains a categorical feature ID.
+static void split_edges(PlateauNode &node, double limit) {
+    for (size_t i = 0; i < node.getChildCount(); ++i) split_edges(node.getChildAt(i), limit);
+    auto mesh = node.getMesh();
+    if (!mesh) return;
+    auto &v = mesh->getVertices();
+    auto &uv = mesh->getUV1();
+    auto &ids = mesh->getUV4();
+    auto &indices = mesh->getIndices();
+    std::map<std::pair<unsigned, unsigned>, unsigned> midpoints;
+    auto distance_squared = [&](unsigned a, unsigned b) {
+        double x = v[a].x - v[b].x, y = v[a].y - v[b].y, z = v[a].z - v[b].z;
+        return x*x + y*y + z*z;
+    };
+    for (size_t i = 0; i + 2 < indices.size();) {
+        unsigned a = indices[i], b = indices[i+1], c = indices[i+2];
+        const auto ab = distance_squared(a, b), bc = distance_squared(b, c), ca = distance_squared(c, a);
+        if (std::max({ab, bc, ca}) <= limit * limit) {
+            i += 3;
+            continue;
+        }
+        if (bc > ab && bc >= ca) {
+            std::swap(a, b);
+            std::swap(b, c);
+        } else if (ca > ab && ca > bc) {
+            std::swap(b, c);
+            std::swap(a, b);
+        }
+        const auto entry = midpoints.emplace(std::minmax(a, b), static_cast<unsigned>(v.size()));
+        if (entry.second) {
+            v.emplace_back((v[a].x + v[b].x)/2, (v[a].y + v[b].y)/2, (v[a].z + v[b].z)/2);
+            uv.emplace_back((uv[a].x + uv[b].x)/2, (uv[a].y + uv[b].y)/2);
+            ids.push_back(ids[a]);
+        }
+        const unsigned mid = entry.first->second;
+        indices[i] = a;
+        indices[i+1] = mid;
+        indices[i+2] = c;
+        indices.insert(indices.end(), {mid, b, c});
+    }
+    mesh->getSubMeshes().clear();
+    mesh->addSubMesh("", nullptr, 0, indices.size() - 1, 0);
+}
 #endif
 
 PLATEAUHeightMapAligner::PLATEAUHeightMapAligner()
@@ -106,8 +153,7 @@ TypedArray<PLATEAUMeshData> PLATEAUHeightMapAligner::align(const TypedArray<PLAT
     ERR_FAIL_COND_V_MSG(mesh_data_array.is_empty(), result, "PLATEAUHeightMapAligner: mesh_data_array is empty.");
 
     try {
-        // Create HeightMapAligner with ENU coordinate system (Godot's coordinate system)
-        HeightMapAligner aligner(height_offset_, plateau::geometry::CoordinateSystem::ENU);
+        HeightMapAligner aligner(height_offset_, plateau::geometry::CoordinateSystem::EUN);
 
         // Add all heightmap frames
         for (size_t hm_idx = 0; hm_idx < heightmap_refs_.size(); hm_idx++) {
@@ -116,8 +162,6 @@ TypedArray<PLATEAUMeshData> PLATEAUHeightMapAligner::align(const TypedArray<PLAT
             TVec3d max = heightmap_ref->get_max_internal();
             const auto &heightmap_data = heightmap_ref->get_heightmap_internal();
 
-            // Use ENU (East-North-Up) since data is already in this coordinate system
-            // HeightMapFrame constructor will convert from specified axis to ENU internally
             HeightMapFrame frame(
                 heightmap_data,
                 heightmap_ref->get_width(),
@@ -125,7 +169,7 @@ TypedArray<PLATEAUMeshData> PLATEAUHeightMapAligner::align(const TypedArray<PLAT
                 static_cast<float>(min.x), static_cast<float>(max.x),
                 static_cast<float>(min.y), static_cast<float>(max.y),
                 static_cast<float>(min.z), static_cast<float>(max.z),
-                plateau::geometry::CoordinateSystem::ENU  // Changed from EUN to ENU (no conversion needed)
+                plateau::geometry::CoordinateSystem::EUN
             );
 
             aligner.addHeightmapFrame(frame);
@@ -139,7 +183,10 @@ TypedArray<PLATEAUMeshData> PLATEAUHeightMapAligner::align(const TypedArray<PLAT
         }
 
         // Perform alignment
-        aligner.align(*model, max_edge_length_);
+        for (size_t i = 0; i < model->getRootNodeCount(); ++i) {
+            split_edges(model->getRootNodeAt(i), max_edge_length_);
+        }
+        aligner.align(*model, std::numeric_limits<float>::max());
 
         // Copy input to result and update with aligned data
         for (int i = 0; i < mesh_data_array.size(); i++) {
@@ -288,6 +335,7 @@ std::shared_ptr<PlateauModel> PLATEAUHeightMapAligner::create_model_from_mesh_da
     for (int i = 0; i < mesh_data_array.size(); i++) {
         Ref<PLATEAUMeshData> mesh_data = mesh_data_array[i];
         if (mesh_data.is_null()) {
+            model->addNode(PlateauNode("empty"));
             continue;
         }
 
@@ -318,95 +366,13 @@ void PLATEAUHeightMapAligner::add_mesh_data_to_node(
         return;
     }
 
-    Ref<ArrayMesh> godot_mesh = mesh_data->get_mesh();
-    if (godot_mesh.is_valid() && godot_mesh->get_surface_count() > 0) {
-        // Convert Godot mesh to plateau mesh
-        PlateauMesh native_mesh;
-
-        // Collect all vertices and indices from all surfaces
-        std::vector<TVec3d> all_vertices;
-        std::vector<unsigned int> all_indices;
-        std::vector<TVec2f> all_uvs;
-        unsigned int vertex_offset = 0;
-
-        for (int surf_idx = 0; surf_idx < godot_mesh->get_surface_count(); surf_idx++) {
-            Array arrays = godot_mesh->surface_get_arrays(surf_idx);
-            if (arrays.size() <= Mesh::ARRAY_VERTEX) {
-                continue;
-            }
-
-            Variant vertex_var = arrays[Mesh::ARRAY_VERTEX];
-            if (vertex_var.get_type() != Variant::PACKED_VECTOR3_ARRAY) {
-                continue;
-            }
-
-            PackedVector3Array vertices = vertex_var;
-            if (vertices.is_empty()) {
-                continue;
-            }
-
-            // Get indices
-            PackedInt32Array indices;
-            if (arrays.size() > Mesh::ARRAY_INDEX &&
-                arrays[Mesh::ARRAY_INDEX].get_type() == Variant::PACKED_INT32_ARRAY) {
-                indices = arrays[Mesh::ARRAY_INDEX];
-            }
-            if (indices.is_empty()) {
-                continue;
-            }
-
-            // Add vertices
-            for (int j = 0; j < vertices.size(); j++) {
-                Vector3 v = vertices[j];
-                all_vertices.push_back(TVec3d(v.x, v.y, v.z));
-            }
-
-            // Add indices with offset
-            for (int j = 0; j < indices.size(); j++) {
-                all_indices.push_back(static_cast<unsigned int>(indices[j]) + vertex_offset);
-            }
-
-            // Add UVs
-            if (arrays.size() > Mesh::ARRAY_TEX_UV &&
-                arrays[Mesh::ARRAY_TEX_UV].get_type() == Variant::PACKED_VECTOR2_ARRAY) {
-                PackedVector2Array uvs = arrays[Mesh::ARRAY_TEX_UV];
-                for (int j = 0; j < uvs.size(); j++) {
-                    Vector2 uv = uvs[j];
-                    all_uvs.push_back(TVec2f(uv.x, 1.0f - uv.y));
-                }
-            } else {
-                // Add placeholder UVs
-                for (int j = 0; j < vertices.size(); j++) {
-                    all_uvs.push_back(TVec2f(0.0f, 0.0f));
-                }
-            }
-
-            vertex_offset += static_cast<unsigned int>(vertices.size());
-        }
-
-        // Add to native mesh if valid data collected
-        if (!all_vertices.empty() && !all_indices.empty() && all_indices.size() % 3 == 0) {
-            native_mesh.addVerticesList(all_vertices);
-            native_mesh.addIndicesList(all_indices, 0, false);
-            native_mesh.addSubMesh("", nullptr, 0, all_indices.size() - 1, -1);
-
-            // Set UVs if collected (both UV1 and UV4 are required by OpenMeshConverter)
-            if (!all_uvs.empty()) {
-                // Create a copy for UV4 (HeightMapAligner requires both UV1 and UV4)
-                std::vector<TVec2f> all_uvs_copy = all_uvs;
-                native_mesh.setUV1(std::move(all_uvs));
-                native_mesh.setUV4(std::move(all_uvs_copy));
-            }
-
-            parent_node.setMesh(std::make_unique<PlateauMesh>(std::move(native_mesh)));
-        }
-    }
-
     // Process children recursively
     TypedArray<PLATEAUMeshData> children = mesh_data->get_children();
     for (int i = 0; i < children.size(); i++) {
         Ref<PLATEAUMeshData> child = children[i];
-        if (child.is_valid()) {
+        if (child.is_null()) {
+            parent_node.addChildNode(PlateauNode("empty"));
+        } else {
             auto child_node = PlateauNode(child->get_name().utf8().get_data());
             Transform3D t = child->get_transform();
             child_node.setLocalPosition(TVec3d(t.origin.x, t.origin.y, t.origin.z));
@@ -415,6 +381,40 @@ void PLATEAUHeightMapAligner::add_mesh_data_to_node(
             parent_node.addChildNode(std::move(child_node));
         }
     }
+    // Each surface gets an independent subdivision domain, after all real children.
+    Ref<ArrayMesh> mesh = mesh_data->get_mesh();
+    if (mesh.is_null()) return;
+    for (int s = 0; s < mesh->get_surface_count(); ++s) {
+        PlateauNode surface("surface");
+        Array arrays = mesh->surface_get_arrays(s);
+        PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+        PackedInt32Array indices = arrays[Mesh::ARRAY_INDEX];
+        PackedVector2Array uv = arrays[Mesh::ARRAY_TEX_UV];
+        PackedVector2Array ids = arrays[Mesh::ARRAY_TEX_UV2];
+        if (mesh->surface_get_primitive_type(s) == Mesh::PRIMITIVE_TRIANGLES && vertices.size() >= 3) {
+            std::vector<TVec3d> positions;
+            std::vector<TVec2f> textures, features;
+            std::vector<unsigned int> triangles;
+            for (int j = 0; j < vertices.size(); ++j) {
+                const auto v = vertices[j];
+                positions.emplace_back(v.x, v.y, v.z);
+                textures.emplace_back(uv.is_empty() ? 0 : uv[j].x, uv.is_empty() ? 0 : uv[j].y);
+                features.emplace_back(ids.is_empty() ? -1 : ids[j].x, ids.is_empty() ? -1 : ids[j].y);
+            }
+            const int count = indices.is_empty() ? vertices.size() : indices.size();
+            for (int j = 0; j < count; ++j) {
+                triangles.push_back(indices.is_empty() ? j : indices[j]);
+            }
+            auto native = std::make_unique<PlateauMesh>();
+            native->addVerticesList(positions);
+            native->addIndicesList(triangles, 0, false);
+            native->addSubMesh("", nullptr, 0, triangles.size() - 1, s);
+            native->setUV1(std::move(textures));
+            native->setUV4(std::move(features));
+            surface.setMesh(std::move(native));
+        }
+        parent_node.addChildNode(std::move(surface));
+    }
 }
 
 // Helper function to update a single mesh from node
@@ -422,112 +422,103 @@ void PLATEAUHeightMapAligner::update_single_mesh_from_node(
     Ref<PLATEAUMeshData> &mesh_data,
     const PlateauNode &node) {
 
-    const PlateauMesh *native_mesh = node.getMesh();
-    if (native_mesh == nullptr || !native_mesh->hasVertices()) {
-        return;
-    }
-
     Ref<ArrayMesh> godot_mesh = mesh_data->get_mesh();
-    if (godot_mesh.is_null() || godot_mesh->get_surface_count() == 0) {
-        return;
-    }
-
-    // Get updated vertices from native mesh
-    const auto &native_vertices = native_mesh->getVertices();
-    const auto &native_indices = native_mesh->getIndices();
-    const auto &native_uvs = native_mesh->getUV1();
-
-    // Convert to Godot arrays
-    PackedVector3Array godot_vertices;
-    godot_vertices.resize(native_vertices.size());
-    for (size_t j = 0; j < native_vertices.size(); j++) {
-        const auto &v = native_vertices[j];
-        godot_vertices.set(j, Vector3(v.x, v.y, v.z));
-    }
-
-    // Convert indices with winding order inversion
-    // libplateau outputs CW winding, but Godot expects CCW for front faces
-    PackedInt32Array godot_indices;
-    godot_indices.resize(native_indices.size());
-    for (size_t j = 0; j < native_indices.size(); j += 3) {
-        // Swap first and third vertex of each triangle to invert winding
-        godot_indices.set(j, native_indices[j + 2]);
-        godot_indices.set(j + 1, native_indices[j + 1]);
-        godot_indices.set(j + 2, native_indices[j]);
-    }
-
-    // Recompute normals
-    PackedVector3Array godot_normals;
-    godot_normals.resize(native_vertices.size());
-    for (int j = 0; j < godot_normals.size(); j++) {
-        godot_normals.set(j, Vector3(0, 0, 0));
-    }
-
-    int face_count = godot_indices.size() / 3;
-    for (int face = 0; face < face_count; face++) {
-        int i0 = godot_indices[face * 3];
-        int i1 = godot_indices[face * 3 + 1];
-        int i2 = godot_indices[face * 3 + 2];
-
-        if (i0 >= godot_vertices.size() || i1 >= godot_vertices.size() || i2 >= godot_vertices.size()) {
-            continue;
-        }
-
-        Vector3 v0 = godot_vertices[i0];
-        Vector3 v1 = godot_vertices[i1];
-        Vector3 v2 = godot_vertices[i2];
-
-        Vector3 edge1 = v1 - v0;
-        Vector3 edge2 = v2 - v0;
-        Vector3 face_normal = edge1.cross(edge2);
-
-        godot_normals.set(i0, godot_normals[i0] + face_normal);
-        godot_normals.set(i1, godot_normals[i1] + face_normal);
-        godot_normals.set(i2, godot_normals[i2] + face_normal);
-    }
-
-    for (int j = 0; j < godot_normals.size(); j++) {
-        Vector3 n = godot_normals[j];
-        if (n.length_squared() > 0.0001f) {
-            godot_normals.set(j, n.normalized());
-        } else {
-            godot_normals.set(j, Vector3(0, 1, 0));
-        }
-    }
-
-    // Convert UVs
-    PackedVector2Array godot_uvs;
-    if (!native_uvs.empty()) {
-        godot_uvs.resize(native_uvs.size());
-        for (size_t j = 0; j < native_uvs.size(); j++) {
-            const auto &uv = native_uvs[j];
-            godot_uvs.set(j, Vector2(uv.x, 1.0f - uv.y));
-        }
-    }
-
-    // Create new mesh
+    if (godot_mesh.is_null()) return;
     Ref<ArrayMesh> new_mesh;
     new_mesh.instantiate();
+    const int offset = mesh_data->get_child_count();
+    for (int s = 0; s < godot_mesh->get_surface_count(); ++s) {
+        const PlateauMesh *native_mesh = node.getChildAt(offset + s).getMesh();
+        if (!native_mesh || !native_mesh->hasVertices()) return;
+        const auto format = godot_mesh->surface_get_format(s);
+        // Get updated vertices from native mesh
+        const auto &native_vertices = native_mesh->getVertices();
+        const auto &native_indices = native_mesh->getIndices();
+        const auto &native_uvs = native_mesh->getUV1();
 
-    Array arrays;
-    arrays.resize(Mesh::ARRAY_MAX);
-    arrays[Mesh::ARRAY_VERTEX] = godot_vertices;
-    arrays[Mesh::ARRAY_INDEX] = godot_indices;
-    arrays[Mesh::ARRAY_NORMAL] = godot_normals;
-    if (!godot_uvs.is_empty()) {
-        arrays[Mesh::ARRAY_TEX_UV] = godot_uvs;
-    }
-
-    new_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
-
-    // Copy material from original mesh
-    if (godot_mesh->get_surface_count() > 0) {
-        Ref<Material> material = godot_mesh->surface_get_material(0);
-        if (material.is_valid()) {
-            new_mesh->surface_set_material(0, material);
+        // Convert to Godot arrays
+        PackedVector3Array godot_vertices;
+        godot_vertices.resize(native_vertices.size());
+        for (size_t j = 0; j < native_vertices.size(); j++) {
+            const auto &v = native_vertices[j];
+            godot_vertices.set(j, Vector3(v.x, v.y, v.z));
         }
-    }
 
+        PackedInt32Array godot_indices;
+        for (unsigned int index : native_indices) {
+            godot_indices.push_back(index);
+        }
+
+        // Recompute normals
+        PackedVector3Array godot_normals;
+        godot_normals.resize(native_vertices.size());
+        for (int j = 0; j < godot_normals.size(); j++) {
+            godot_normals.set(j, Vector3(0, 0, 0));
+        }
+
+        int face_count = godot_indices.size() / 3;
+        for (int face = 0; face < face_count; face++) {
+            int i0 = godot_indices[face * 3];
+            int i1 = godot_indices[face * 3 + 1];
+            int i2 = godot_indices[face * 3 + 2];
+
+            if (i0 >= godot_vertices.size() || i1 >= godot_vertices.size() || i2 >= godot_vertices.size()) {
+                continue;
+            }
+
+            Vector3 v0 = godot_vertices[i0];
+            Vector3 v1 = godot_vertices[i1];
+            Vector3 v2 = godot_vertices[i2];
+
+            Vector3 edge1 = v1 - v0;
+            Vector3 edge2 = v2 - v0;
+            Vector3 face_normal = edge2.cross(edge1);
+
+            godot_normals.set(i0, godot_normals[i0] + face_normal);
+            godot_normals.set(i1, godot_normals[i1] + face_normal);
+            godot_normals.set(i2, godot_normals[i2] + face_normal);
+        }
+
+        for (int j = 0; j < godot_normals.size(); j++) {
+            Vector3 n = godot_normals[j];
+            if (n.length_squared() > 0.0001f) {
+                godot_normals.set(j, n.normalized());
+            } else {
+                godot_normals.set(j, Vector3(0, 1, 0));
+            }
+        }
+
+        // Convert UVs
+        PackedVector2Array godot_uvs;
+        if (format & Mesh::ARRAY_FORMAT_TEX_UV) {
+            godot_uvs.resize(native_uvs.size());
+            for (size_t j = 0; j < native_uvs.size(); j++) {
+                const auto &uv = native_uvs[j];
+                godot_uvs.set(j, Vector2(uv.x, uv.y));
+            }
+        }
+
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        arrays[Mesh::ARRAY_VERTEX] = godot_vertices;
+        arrays[Mesh::ARRAY_INDEX] = godot_indices;
+        arrays[Mesh::ARRAY_NORMAL] = godot_normals;
+        if (!godot_uvs.is_empty()) {
+            arrays[Mesh::ARRAY_TEX_UV] = godot_uvs;
+        }
+
+        if (format & Mesh::ARRAY_FORMAT_TEX_UV2) {
+            PackedVector2Array ids;
+            for (const auto &id : native_mesh->getUV4()) {
+                ids.push_back(Vector2(id.x, id.y));
+            }
+            arrays[Mesh::ARRAY_TEX_UV2] = ids;
+        }
+        new_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+
+        new_mesh->surface_set_material(s, godot_mesh->surface_get_material(s));
+        new_mesh->surface_set_name(s, godot_mesh->surface_get_name(s));
+    }
     mesh_data->set_mesh(new_mesh);
 }
 
