@@ -983,13 +983,13 @@ func _on_load_gml_pressed() -> void:
 	texture_status.text = "Loading GML..."
 	await get_tree().process_frame
 
-	# Clear previous meshes and log RID usage
+	# Clear previous meshes and log frame statistics
 	_log("Clearing previous meshes...")
-	_log_rid_usage()
+	_log_render_stats()
 	_clear_meshes()
 	await get_tree().process_frame  # Wait for queue_free to complete
 	_log("After clearing:")
-	_log_rid_usage()
+	_log_render_stats()
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = 9  # Tokyo
@@ -1102,7 +1102,7 @@ func _on_load_gml_pressed() -> void:
 		_log("After LOD filter: %d visible meshes" % mesh_instances.size())
 
 	_log("[color=green]Loaded! Files: %d, Meshes: %d[/color]" % [local_files.size(), mesh_instances.size()])
-	_log_rid_usage()
+	_log_render_stats()
 
 	texture_status.text = ""
 
@@ -1687,7 +1687,7 @@ func _on_apply_texture_pressed() -> void:
 			applied_count += 1
 
 	_log("[color=green]Texture applied to %d meshes (skipped %d with existing textures)[/color]" % [applied_count, skipped_count])
-	_log_rid_usage()
+	_log_render_stats()
 	texture_status.text = ""
 
 
@@ -1741,12 +1741,12 @@ func _on_create_ground_pressed() -> void:
 	_log("[color=green]Ground mesh created[/color]")
 
 
-func _log_rid_usage() -> void:
+func _log_render_stats() -> void:
 	var total_objects = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
 	var total_primitives = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var total_draw_calls = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var video_mem = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
-	_log("[color=cyan]RID Usage: Objects=%d, Primitives=%d, DrawCalls=%d, VideoMem=%.1fMB[/color]" % [
+	_log("[color=cyan]Frame: Objects=%d, Primitives=%d, DrawCalls=%d, VideoMem=%.1fMB[/color]" % [
 		total_objects, total_primitives, total_draw_calls, video_mem / 1048576.0
 	])
 
