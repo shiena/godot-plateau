@@ -9,6 +9,11 @@ extends Node3D
 @export var auto_update := true
 @export var preview_in_editor := false
 
+@export var near_distance := 500.0
+@export var middle_distance := 1500.0
+@export var high_resolution_groups := PackedStringArray()
+
+var _layers := {}
 var _loaded := {}
 var _retiring := {}
 var _wanted := {}
@@ -46,6 +51,9 @@ func update_position(local_position: Vector3) -> void:
 	_last_position = local_position
 	_wanted.clear()
 	_failed.clear()
+	if catalog.get("levels", false):
+		_plan_levels(local_position)
+		return
 	var sorted: Array = catalog.tiles.duplicate()
 	sorted.sort_custom(func(a, b): return _distance(bounds(a), local_position) < _distance(bounds(b), local_position))
 	var total := 0
@@ -56,8 +64,67 @@ func update_position(local_position: Vector3) -> void:
 			_wanted[tile.address] = tile
 			total += int(tile.nodes)
 
+func _plan_levels(pos: Vector3) -> void:
+	var groups := {}
+	_layers.clear()
+	var cost := 0
+	for tile in catalog.tiles:
+		var group: String = tile.group_name
+		if not groups.has(group):
+			groups[group] = {9: [], 10: [], 11: [], "distance": INF, "id": group}
+			_layers[group] = {"base": [], "detail": []}
+		var data: Dictionary = groups[group]
+		data[int(tile.zoom_level)].append(tile)
+		data.distance = minf(data.distance, _distance(bounds(tile), pos))
+		if int(tile.zoom_level) == 9:
+			_layers[group].base.append(tile.address)
+			_wanted[tile.address] = tile
+			cost += int(tile.nodes)
+	if _wanted.size() > max_tiles or cost > max_nodes:
+		push_warning("PLATEAU: overview needs max_tiles >= %d and max_nodes >= %d" % [_wanted.size(),cost])
+		_wanted.clear()
+		return
+	var sorted := groups.values()
+	for group in sorted:
+		if high_resolution_groups.has(group.id):
+			group.distance = -1
+	sorted.sort_custom(func(a,b): return a.distance < b.distance)
+	for group in sorted:
+		for zoom in [11,10]:
+			var radius := near_distance if zoom == 11 else middle_distance
+			if group.distance > radius * radius or group[zoom].is_empty():
+				continue
+			var extra := 0
+			for tile in group[zoom]:
+				extra += int(tile.nodes)
+			if cost + extra > max_nodes or _wanted.size() + group[zoom].size() > max_tiles:
+				continue
+			for tile in group[zoom]:
+				_wanted[tile.address] = tile
+				_layers[group.id].detail.append(tile.address)
+			cost += extra
+			break
+
+func _display(keys: Array, show_layer: bool) -> void:
+	for key in keys:
+		if _loaded.has(key):
+			var node: Node3D = _loaded[key]
+			node.visible = show_layer
+			node.process_mode = Node.PROCESS_MODE_INHERIT if show_layer else Node.PROCESS_MODE_DISABLED
+
+func _refresh_visibility() -> void:
+	for layer in _layers.values():
+		var ready: bool = not layer.detail.is_empty()
+		for key in layer.detail:
+			if not _loaded.has(key):
+				ready = false
+				break
+		_display(layer.base, not ready)
+		_display(layer.detail, ready)
+
 func _release(key: String) -> void:
 	var instance: Node = _loaded[key]
+	_display([key], false)
 	_retiring[key] = [weakref(instance), int(instance.get_meta("plateau_cost"))]
 	_loaded.erase(key)
 	instance.queue_free()
@@ -85,6 +152,7 @@ func step() -> void:
 	for key in _loaded.keys():
 		if not _wanted.has(key):
 			_release(key)
+	_refresh_visibility()
 	for key in _wanted:
 		if _loaded.has(key) or _failed.has(key) or _retiring.has(key):
 			continue
@@ -100,6 +168,7 @@ func step() -> void:
 		instance.set_meta("plateau_cost", tile.nodes)
 		_loaded[key] = instance
 		add_child(instance)
+		_refresh_visibility()
 		return
 
 func tile_path(tile: Dictionary) -> String:

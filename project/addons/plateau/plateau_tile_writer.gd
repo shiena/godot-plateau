@@ -9,16 +9,21 @@ signal progress(completed: int, total: int, source: String)
 
 var tile_budget := 2000
 var collision := false
+var levels := false
+var near_distance := 500.0
+var middle_distance := 1500.0
 var local_origin := true
 var cancelled := false
 var _catalog: Dictionary
 var _folder: String
 var _geo: PLATEAUGeoReference
+var _groups := {}
 
 ## Write a new generation, then publish its entry only after checking every tile.
 func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtractOptions) -> Error:
 	if paths.is_empty() or entry.get_extension() != "tscn" or tile_budget < 1 or tile_budget > 60000:
 		return ERR_INVALID_PARAMETER
+	_groups.clear()
 	var generation := "tiles_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	_folder = entry.get_base_dir().path_join(generation)
 	if DirAccess.dir_exists_absolute(_folder):
@@ -30,7 +35,7 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 	_geo.zone_id = options.coordinate_zone_id
 	_geo.coordinate_system = options.coordinate_system
 	_geo.unit_scale = options.unit_scale
-	_catalog = {"version": 1, "tiles": [], "zone_id": _geo.zone_id, "unit_scale": _geo.unit_scale,
+	_catalog = {"version": 1, "levels": levels, "tiles": [], "zone_id": _geo.zone_id, "unit_scale": _geo.unit_scale,
 		"coordinate_system": _geo.coordinate_system}
 	paths = paths.duplicate()
 	paths.sort()
@@ -43,6 +48,10 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 			return err
 	if _catalog.tiles.is_empty():
 		return ERR_FILE_MISSING_DEPENDENCIES
+	if levels:
+		err = _combine_overviews()
+		if err != OK:
+			return err
 	var json := FileAccess.open(_folder.path_join("catalog.json"), FileAccess.WRITE)
 	if not json:
 		return FileAccess.get_open_error()
@@ -58,6 +67,8 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 	err = script.reload()
 	if err == OK:
 		root.set_script(script)
+		root.set("near_distance", near_distance)
+		root.set("middle_distance", middle_distance)
 		root.set("directory", generation)
 		root.set("catalog", _catalog)
 		root.set_meta("plateau_portable", true)
@@ -92,24 +103,135 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 		_geo.reference_point = options.reference_point
 		var p := _geo.reference_point
 		_catalog.reference_point = {"x": p.x, "y": p.y, "z": p.z}
+	var source := path.get_file()
+	var code := source.get_slice("_", 0)
+	var group := "g%d" % file_index
+	if levels and code.length() == 8 and code.is_valid_int():
+		var key := code.left(6) + str(code[6].to_int() >> 1) + str(code[7].to_int() >> 1) + source.substr(8)
+		if not _groups.has(key):
+			_groups[key] = group
+		group = _groups[key]
 	var rows := model.index_meshes(options)
 	if rows.is_empty():
 		return OK
-	var chunks := Partition.partition(rows, tile_budget)
+	var err := _write_level(model, rows, options, source, group, file_index, 11 if levels else 10)
+	if err != OK or not levels:
+		return err
+	for zoom in [10, 9]:
+		var level := PLATEAUMeshExtractOptions.new()
+		level.coordinate_zone_id = options.coordinate_zone_id
+		level.reference_point = options.reference_point
+		level.coordinate_system = options.coordinate_system
+		level.unit_scale = options.unit_scale
+		level.mesh_granularity = 2
+		level.grid_count_of_side = 1
+		level.highest_lod_only = true
+		level.min_lod = options.min_lod
+		level.max_lod = options.max_lod
+		level.export_appearance = zoom == 10 and options.export_appearance
+		if zoom == 9 and options.min_lod <= 1 and options.max_lod > 1:
+			# Only prefer LOD1 when every feature has an LOD1 representation.
+			var ids := {}
+			for item in rows:
+				ids[item.id] = true
+			var low := PLATEAUMeshExtractOptions.new()
+			low.min_lod = 1
+			low.max_lod = 1
+			low.export_appearance = false
+			low.coordinate_zone_id = level.coordinate_zone_id
+			var low_ids := {}
+			for item in model.index_meshes(low):
+				low_ids[item.id] = true
+			if ids == low_ids:
+				level.min_lod = 1
+				level.max_lod = 1
+		var merged := model.index_meshes(level)
+		if merged.is_empty():
+			return ERR_CANT_CREATE
+		err = _write_level(model, merged, level, source, group, file_index, zoom)
+		if err != OK:
+			return err
+	return OK
+
+func _write_level(model: PLATEAUCityModel, rows: Array, options: PLATEAUMeshExtractOptions,
+		source: String, group: String, index: int, zoom: int) -> Error:
+	var chunks := []
+	if zoom == 11:
+		var area: AABB = rows[0].bounds
+		for row in rows:
+			area = area.merge(row.bounds)
+		var parts := [[],[],[],[]]
+		var assigned := {}
+		for row in rows:
+			if not assigned.has(row.id):
+				var p: Vector3 = row.bounds.get_center() - area.get_center()
+				assigned[row.id] = int(p.x >= 0) + 2 * int(p.z >= 0)
+			parts[assigned[row.id]].append(row)
+		for part in parts:
+			if part.is_empty():
+				continue
+			var split := Partition.partition(part, tile_budget)
+			if split.is_empty():
+				return ERR_OUT_OF_MEMORY
+			chunks.append_array(split)
+	else:
+		chunks = Partition.partition(rows, tile_budget)
 	if chunks.is_empty():
 		return ERR_OUT_OF_MEMORY
 	for i in chunks.size():
 		if cancelled:
 			return ERR_SKIP
-		var address := "g%d_z11_%d" % [file_index, i]
-		var err := _save_batch(model, chunks[i], path.get_file(), options, address, file_index, 11)
+		var address := "g%d_z%d_%d" % [index, zoom, i]
+		var err := _save_batch(model, chunks[i], source, options, address, group, zoom)
 		if err != OK:
 			return err
 	model.clear_mesh_index()
 	return OK
 
+func _combine_overviews() -> Error:
+	var batches := {}
+	for tile in _catalog.tiles:
+		if tile.zoom_level == 9:
+			if not batches.has(tile.group_name):
+				batches[tile.group_name] = []
+			batches[tile.group_name].append(tile)
+	for key in batches:
+		var batch: Array = batches[key]
+		if batch.size() < 2 or batch.size() > 4:
+			continue
+		var root := Node3D.new()
+		root.name = key + "_overview"
+		root.set_meta("plateau_portable", true)
+		root.set_meta("plateau_reference_point", _geo.reference_point)
+		var box: AABB = Runtime.bounds(batch[0])
+		for tile in batch:
+			var scene := ResourceLoader.load(_folder.path_join(tile.address + ".scn"), "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+			if not scene:
+				root.free()
+				return ERR_FILE_CORRUPT
+			var child := scene.instantiate()
+			child.scene_file_path = ""
+			root.add_child(child)
+			box = box.merge(Runtime.bounds(tile))
+		var combined: Dictionary = batch[0].duplicate(true)
+		combined.address = str(root.name)
+		combined.extent = _extent(box)
+		combined.nodes = _signature(root).size()
+		var err := _save_verified(root, _folder.path_join(combined.address + ".scn"))
+		if err != OK:
+			return err
+		for tile in batch:
+			_catalog.tiles.erase(tile)
+			DirAccess.remove_absolute(_folder.path_join(tile.address + ".scn"))
+		_catalog.tiles.append(combined)
+	return OK
+
+static func _extent(box: AABB) -> Dictionary:
+	return {"x": box.position.x, "y": box.position.y, "z": box.position.z,
+		"width": box.size.x, "height": box.size.y, "depth": box.size.z}
+
 func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, options: PLATEAUMeshExtractOptions,
-		address: String, group: int, zoom: int) -> Error:
+		address: String, group: String, zoom: int) -> Error:
 	var data := model.convert_mesh_batch(chunk.indices)
 	if data.is_empty():
 		return ERR_CANT_CREATE
@@ -121,10 +243,34 @@ func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, opt
 	if not root:
 		return ERR_CANT_CREATE
 	var path := _folder.path_join(address + ".scn")
+	if zoom == 10 and levels and options.export_appearance:
+		_reduce_images(root, 4)
+	var cost := _signature(root).size()
+	data.clear()
+	var err := _save_verified(root, path)
+	if err != OK:
+		return err
+	_catalog.tiles.append({"address": address, "group_name": group, "source": source,
+		"zoom_level": zoom, "lod": options.max_lod, "nodes": cost, "extent": _extent(chunk.bounds)})
+	return OK
+
+static func _reduce_images(root: Node, divisor: int) -> void:
+	var seen := {}
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D and mat.albedo_texture and not seen.has(mat):
+				seen[mat] = true
+				var image: Image = mat.albedo_texture.get_image()
+				if image:
+					image.resize(maxi(1, image.get_width()/divisor), maxi(1, image.get_height()/divisor))
+					image.generate_mipmaps()
+					mat.albedo_texture = ImageTexture.create_from_image(image)
+
+static func _save_verified(root: Node, path: String) -> Error:
 	var expected := _signature(root)
 	var err := Portable.save_scene(root, path)
 	root.free()
-	data.clear()
 	if err != OK:
 		return err
 	var saved := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
@@ -135,11 +281,6 @@ func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, opt
 	restored.free()
 	if not matches:
 		return ERR_FILE_CORRUPT
-	var box: AABB = chunk.bounds
-	_catalog.tiles.append({"address": address, "group_name": "g%d" % group, "source": source,
-		"zoom_level": zoom, "lod": options.max_lod, "nodes": expected.size(),
-		"extent": {"x": box.position.x, "y": box.position.y, "z": box.position.z,
-		"width": box.size.x, "height": box.size.y, "depth": box.size.z}})
 	return OK
 
 static func _signature(root: Node) -> Array:

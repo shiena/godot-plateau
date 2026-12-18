@@ -16,6 +16,7 @@ func _init() -> void:
 	options.highest_lod_only = true
 	options.export_appearance = false
 	var writer := Writer.new()
+	writer.levels = args.size() > 3 and args[3] == "levels"
 	writer.progress.connect(func(i, n, p): print("converting ", i+1,"/",n," ",p.get_file()))
 	var entry: String = args[1] if args.size() > 1 else "res://out/city.tscn"
 	writer.tile_budget = int(args[2]) if args.size() > 2 else 2000
@@ -34,6 +35,8 @@ func _init() -> void:
 	var store := PLATEAUDynamicTileMetaStore.from_json(JSON.parse_string(FileAccess.get_file_as_string(json_path)))
 	ok = ok and store.get_tile_count() == catalog.tiles.size()
 	for tile in catalog.tiles:
+		if writer.levels and tile.zoom_level != 11:
+			continue
 		var block: Node3D = city.instantiate_tile(tile)
 		if not block:
 			ok = false

@@ -1591,6 +1591,9 @@ static func _do_import(
 	if dialog.find_child("TileOutput", true, false).button_pressed:
 		var writer := preload("plateau_tile_writer.gd").new()
 		writer.local_origin = transform_type == 0
+		writer.levels = lod_auto_switch
+		writer.near_distance = lod2_distance
+		writer.middle_distance = lod1_distance
 		writer.tile_budget = int(dialog.find_child("TileBudget", true, false).value)
 		writer.collision = dialog.find_child("TileCollisions", true, false).button_pressed
 		writer.progress.connect(func(done, count, source_path):
