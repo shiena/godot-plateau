@@ -95,8 +95,8 @@ private:
     LoadState load_state_;
     LoadState next_load_state_;
     float distance_from_camera_;
-    Node3D *loaded_instance_;
-    Ref<PLATEAUDynamicTile> parent_tile_;
+    uint64_t loaded_instance_ = 0;
+    uint64_t parent_tile_ = 0;
     TypedArray<PLATEAUDynamicTile> child_tiles_;
 
     void set_load_state(LoadState state);
@@ -290,7 +290,8 @@ protected:
 
 private:
     ManagerState state_;
-    Camera3D *camera_;
+    uint64_t camera_ = 0;
+    bool has_position_ = false;
     bool auto_update_;
     bool ignore_y_;
     Dictionary load_distances_;
@@ -303,7 +304,8 @@ private:
 
     // Processing state
     std::atomic<bool> is_processing_;
-    std::mutex load_mutex_;
+    // These queues are consumed on the scene thread, including signal callbacks.
+    uint64_t generation_ = 0;
     std::queue<Ref<PLATEAUDynamicTile>> load_queue_;
     std::queue<Ref<PLATEAUDynamicTile>> unload_queue_;
 
