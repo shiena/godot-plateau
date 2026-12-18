@@ -29,12 +29,14 @@ func _enter_tree() -> void:
 
 	# Add tool menu item
 	add_tool_menu_item("PLATEAU Converter...", _on_converter_menu_pressed)
+	add_tool_menu_item("PLATEAU: Rebuild Open Tile", _rebuild_tile)
 
 	print("[PLATEAU] Plugin enabled")
 
 func _exit_tree() -> void:
 	# Clean up
 	remove_tool_menu_item("PLATEAU Converter...")
+	remove_tool_menu_item("PLATEAU: Rebuild Open Tile")
 
 	if dock_panel:
 		remove_control_from_docks(dock_panel)
@@ -50,6 +52,18 @@ func _exit_tree() -> void:
 		converter_dialog.queue_free()
 
 	print("[PLATEAU] Plugin disabled")
+
+func _rebuild_tile() -> void:
+	var root := EditorInterface.get_edited_scene_root()
+	if not root is Node3D or not root.scene_file_path.get_base_dir().get_file().begins_with("tiles_"):
+		push_warning("Open a generated PLATEAU tile scene first.")
+		return
+	var path := root.scene_file_path
+	var err := preload("plateau_tile_edit.gd").save(root, path)
+	if err != OK:
+		push_error("Failed to rebuild %s (%s)" % [path, error_string(err)])
+		return
+	EditorInterface.reload_scene_from_path(path)
 
 func _create_dock_panel() -> Control:
 	var panel = MarginContainer.new()
