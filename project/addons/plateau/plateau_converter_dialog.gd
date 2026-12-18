@@ -591,6 +591,10 @@ static func create_dialog() -> AcceptDialog:
 	collisions.name = "TileCollisions"
 	collisions.text = "衝突判定を生成"
 	tile_options.add_child(collisions)
+	var compression := CheckBox.new()
+	compression.name = "TileCompression"
+	compression.text = "不透明画像を圧縮（S3TC対応PC向け）"
+	tile_options.add_child(compression)
 
 	# LOD auto-switch option
 	var lod_switch_check = CheckBox.new()
@@ -1596,6 +1600,7 @@ static func _do_import(
 		writer.middle_distance = lod1_distance
 		writer.tile_budget = int(dialog.find_child("TileBudget", true, false).value)
 		writer.collision = dialog.find_child("TileCollisions", true, false).button_pressed
+		writer.compress_opaque = dialog.find_child("TileCompression", true, false).button_pressed
 		writer.progress.connect(func(done, count, source_path):
 			progress_label.text = "Processing %s (%d/%d)" % [source_path.get_file(), done + 1, count]
 			progress_bar.value = 5.0 + 95.0 * done / count)

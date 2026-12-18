@@ -9,6 +9,7 @@ signal progress(completed: int, total: int, source: String)
 
 var tile_budget := 2000
 var collision := false
+var compress_opaque := false
 var levels := false
 var near_distance := 500.0
 var middle_distance := 1500.0
@@ -260,6 +261,8 @@ func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, opt
 	var path := _folder.path_join(address + ".scn")
 	if zoom == 10 and levels and options.export_appearance:
 		_reduce_images(root, 4)
+	if compress_opaque and OS.has_feature("s3tc"):
+		_compress_opaque(root)
 	var cost := _signature(root).size()
 	data.clear()
 	var err := _save_verified(root, path)
@@ -268,6 +271,32 @@ func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, opt
 	_catalog.tiles.append({"address": address, "group_name": group, "source": source,
 		"zoom_level": zoom, "lod": options.max_lod, "nodes": cost, "extent": _extent(chunk.bounds)})
 	return OK
+
+## Opt in only for desktop targets that support S3TC. Preserve transparent textures exactly.
+static func _compress_opaque(root: Node) -> void:
+	var replacements := {}
+	var visited := {}
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if not mat is StandardMaterial3D or not mat.albedo_texture or visited.has(mat):
+				continue
+			visited[mat] = true
+			var tex: Texture2D = mat.albedo_texture
+			if not replacements.has(tex):
+				replacements[tex] = compress_texture(tex)
+			mat.albedo_texture = replacements[tex]
+
+static func compress_texture(tex: Texture2D) -> Texture2D:
+	var image := tex.get_image()
+	if not image or image.is_compressed() or image.detect_alpha() != Image.ALPHA_NONE:
+		return tex
+	if image.get_width() % 4 != 0 or image.get_height() % 4 != 0:
+		return tex
+	image.convert(Image.FORMAT_RGB8)
+	if image.compress(Image.COMPRESS_S3TC) != OK:
+		return tex
+	return ImageTexture.create_from_image(image)
 
 static func _reduce_images(root: Node, divisor: int) -> void:
 	var seen := {}
