@@ -40,7 +40,8 @@
   - `PLATEAUGeoReference.map_uvs()` をサンプルから利用。`tests/map_uvs.gd` で四隅、中間点、隣接画像の共有点を検証。libplateauのフォークとモバイル設定は変更なし。
 - [x] SDK-08　選択した区画を再生成します。
   - 生成した区画を開き「PLATEAU: Rebuild Open Tile」を実行。`tests/edit_tile.gd` で道路の連続更新、元の画像と隣接区画のハッシュを検証。実データはLOD1で確認。
-- [ ] SDK-09　LOD2の外観を遠景の建物に投影します。
+- [x] SDK-09　LOD2の外観を遠景の建物に投影します。
+  - レベル9のシーンを開き「PLATEAU: Project LOD2 onto Open Overview」を実行後に保存します。`tests/projection.gd` で独立したWorld3Dの屋根と四側面を色分けして撮影し、環境と座標を検証。
 - [ ] SDK-10　画像の保持量を減らして再出力を確認します。
 - [ ] SDK-11　道路面から接続関係を生成します。
 - [ ] SDK-12　道路の編集結果を保存・復元します。

@@ -30,6 +30,7 @@ func _enter_tree() -> void:
 	# Add tool menu item
 	add_tool_menu_item("PLATEAU Converter...", _on_converter_menu_pressed)
 	add_tool_menu_item("PLATEAU: Rebuild Open Tile", _rebuild_tile)
+	add_tool_menu_item("PLATEAU: Project LOD2 onto Open Overview", _project_overview)
 
 	print("[PLATEAU] Plugin enabled")
 
@@ -37,6 +38,7 @@ func _exit_tree() -> void:
 	# Clean up
 	remove_tool_menu_item("PLATEAU Converter...")
 	remove_tool_menu_item("PLATEAU: Rebuild Open Tile")
+	remove_tool_menu_item("PLATEAU: Project LOD2 onto Open Overview")
 
 	if dock_panel:
 		remove_control_from_docks(dock_panel)
@@ -52,6 +54,43 @@ func _exit_tree() -> void:
 		converter_dialog.queue_free()
 
 	print("[PLATEAU] Plugin disabled")
+
+func _project_overview() -> void:
+	var root := EditorInterface.get_edited_scene_root()
+	if not root is Node3D or not root.has_meta("plateau_portable"):
+		return
+	var folder := root.scene_file_path.get_base_dir()
+	var catalog_path := folder.path_join("catalog.json")
+	if not FileAccess.file_exists(catalog_path):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(catalog_path))
+	if not data is Dictionary or not data.has("tiles"):
+		return
+	var group := ""
+	for row in data.tiles:
+		if row.zoom_level == 9 and row.address == root.scene_file_path.get_file().get_basename():
+			group = row.group_name
+	if group.is_empty():
+		push_warning("Open a level 9 overview tile first.")
+		return
+	var source := Node3D.new()
+	for row in data.tiles:
+		if row.zoom_level == 11 and row.group_name == group and "_bldg_" in row.source:
+			var packed := load(folder.path_join(row.address + ".scn")) as PackedScene
+			if not packed:
+				source.free()
+				return
+			var block := packed.instantiate()
+			for lod in block.get_children():
+				if lod.name != "LOD2":
+					lod.free()
+			source.add_child(block)
+	var err := await preload("plateau_tile_projection.gd").bake(self, source, root)
+	source.free()
+	if err == OK and is_instance_valid(root) and root == EditorInterface.get_edited_scene_root():
+		EditorInterface.mark_scene_as_unsaved()
+	elif err != OK:
+		push_warning("No LOD2 projection applied (%s)" % error_string(err))
 
 func _rebuild_tile() -> void:
 	var root := EditorInterface.get_edited_scene_root()
