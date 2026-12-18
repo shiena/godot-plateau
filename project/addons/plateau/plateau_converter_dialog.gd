@@ -570,6 +570,28 @@ static func create_dialog() -> AcceptDialog:
 	import_desc.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	import_section.add_child(import_desc)
 
+	var tiled := CheckBox.new()
+	tiled.name = "TileOutput"
+	tiled.text = "区画ごとに保存（大規模地域向け）"
+	import_section.add_child(tiled)
+	var tile_options := HBoxContainer.new()
+	tile_options.visible = false
+	tiled.toggled.connect(tile_options.set_visible)
+	import_section.add_child(tile_options)
+	var budget_label := Label.new()
+	budget_label.text = "区画あたりの地物ノード数"
+	tile_options.add_child(budget_label)
+	var budget := SpinBox.new()
+	budget.name = "TileBudget"
+	budget.min_value = 1
+	budget.max_value = 60000
+	budget.value = 2000
+	tile_options.add_child(budget)
+	var collisions := CheckBox.new()
+	collisions.name = "TileCollisions"
+	collisions.text = "衝突判定を生成"
+	tile_options.add_child(collisions)
+
 	# LOD auto-switch option
 	var lod_switch_check = CheckBox.new()
 	lod_switch_check.name = "LODSwitchCheck"
@@ -1566,6 +1588,32 @@ static func _do_import(
 	# Create output directories
 	var scene_name = input_path.get_file().get_basename() if not is_dataset else "plateau_import"
 	var output_base = import_folder.path_join(scene_name)
+	if dialog.find_child("TileOutput", true, false).button_pressed:
+		var writer := preload("plateau_tile_writer.gd").new()
+		writer.local_origin = transform_type == 0
+		writer.tile_budget = int(dialog.find_child("TileBudget", true, false).value)
+		writer.collision = dialog.find_child("TileCollisions", true, false).button_pressed
+		writer.progress.connect(func(done, count, source_path):
+			progress_label.text = "Processing %s (%d/%d)" % [source_path.get_file(), done + 1, count]
+			progress_bar.value = 5.0 + 95.0 * done / count)
+		var settings := PLATEAUMeshExtractOptions.new()
+		settings.coordinate_zone_id = zone_id
+		settings.mesh_granularity = granularity
+		settings.min_lod = lod_min
+		settings.max_lod = lod_max
+		settings.highest_lod_only = highest_lod_only
+		settings.export_appearance = export_textures
+		settings.enable_texture_packing = texture_packing
+		settings.texture_packing_resolution = texture_resolution
+		var entry := String(output_base).path_join(scene_name + "_tiles.tscn")
+		var status := writer.convert(PackedStringArray(gml_paths), entry, settings)
+		if status != OK:
+			push_error("PLATEAU: %s (%s)" % [error_string(status), entry])
+		else:
+			progress_bar.value = 100
+			print("[PLATEAU Converter] Saved ", entry)
+		_import_finished(dialog, status == OK, progress_label)
+		return
 	var meshes_dir = output_base.path_join("meshes")
 	var textures_dir = output_base.path_join("textures")
 
