@@ -329,6 +329,7 @@ PLATEAUCityModel::~PLATEAUCityModel() {
 }
 
 bool PLATEAUCityModel::load(const String &gml_path) {
+    clear_mesh_index();
 #ifdef PLATEAU_MOBILE_PLATFORM
     PLATEAU_MOBILE_UNSUPPORTED_V(false);
 #endif
@@ -434,6 +435,96 @@ TypedArray<PLATEAUMeshData> PLATEAUCityModel::extract_meshes(const Ref<PLATEAUMe
     return result;
 }
 
+namespace {
+constexpr size_t MAX_SURFACES_PER_MESH = 256;
+
+int measure_node(const PlateauNode &node, AABB &bounds, bool &started) {
+    int cost = 1;
+    if (auto mesh = node.getMesh()) {
+        for (const auto &v : mesh->getVertices()) {
+            Vector3 point(v.x, v.y, v.z);
+            if (!started) bounds.position = point;
+            bounds.expand_to(point);
+            started = true;
+        }
+        const auto count = mesh->getSubMeshes().size();
+        if (count) cost += (count - 1) / MAX_SURFACES_PER_MESH;
+    }
+    for (size_t i = 0; i < node.getChildCount(); ++i) {
+        cost += measure_node(node.getChildAt(i), bounds, started);
+    }
+    return cost;
+}
+}
+
+void PLATEAUCityModel::clear_mesh_index() {
+    indexed_model_.reset();
+    indexed_nodes_.clear();
+}
+
+Array PLATEAUCityModel::index_meshes(const Ref<PLATEAUMeshExtractOptions> &options) {
+    Array records;
+#ifdef PLATEAU_MOBILE_PLATFORM
+    PLATEAU_MOBILE_UNSUPPORTED_V(records);
+#else
+    clear_mesh_index();
+    ERR_FAIL_COND_V(!is_loaded_ || !city_model_ || options.is_null() || is_processing(), records);
+    try {
+        indexed_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, options->get_native());
+        ERR_FAIL_COND_V(!indexed_model_, records);
+        for (size_t i = 0; i < indexed_model_->getRootNodeCount(); ++i) {
+            const auto &lod = indexed_model_->getRootNodeAt(i);
+            for (size_t j = 0; j < lod.getChildCount(); ++j) {
+                const auto &node = lod.getChildAt(j);
+                AABB bounds;
+                bool started = false;
+                int cost = measure_node(node, bounds, started);
+                if (!started) continue;
+                Dictionary row;
+                row["index"] = records.size();
+                row["lod"] = String::utf8(lod.getName().c_str());
+                row["id"] = String::utf8(node.getName().c_str());
+                row["bounds"] = bounds;
+                row["cost"] = cost;
+                indexed_nodes_.emplace_back(i, j);
+                records.push_back(row);
+            }
+        }
+    } catch (const std::exception &e) {
+        clear_mesh_index();
+        ERR_FAIL_V_MSG(Array(), String::utf8(e.what()));
+    }
+    return records;
+#endif
+}
+
+TypedArray<PLATEAUMeshData> PLATEAUCityModel::convert_mesh_batch(const PackedInt32Array &indices) {
+    TypedArray<PLATEAUMeshData> result;
+    ERR_FAIL_COND_V(!indexed_model_ || is_processing(), result);
+    for (int i = 0; i < indices.size(); ++i) {
+        ERR_FAIL_INDEX_V(indices[i], static_cast<int64_t>(indexed_nodes_.size()), result);
+    }
+    try {
+        for (size_t i = 0; i < indexed_model_->getRootNodeCount(); ++i) {
+            const auto &lod = indexed_model_->getRootNodeAt(i);
+            Ref<PLATEAUMeshData> root;
+            root.instantiate();
+            root->set_name(String::utf8(lod.getName().c_str()));
+            for (int k = 0; k < indices.size(); ++k) {
+                const auto &key = indexed_nodes_[indices[k]];
+                if (key.first == i) root->add_child(convert_node(lod.getChildAt(key.second)));
+            }
+            if (root->get_child_count()) result.push_back(root);
+        }
+    } catch (const std::exception &e) {
+        ERR_PRINT(String::utf8(e.what()));
+        result.clear();
+    }
+    texture_cache_.clear();
+    material_cache_.clear();
+    return result;
+}
+
 Vector3 PLATEAUCityModel::get_center_point(int coordinate_zone_id) const {
     ERR_FAIL_COND_V_MSG(!is_loaded_ || city_model_ == nullptr, Vector3(), "CityModel not loaded.");
 
@@ -451,7 +542,7 @@ Vector3 PLATEAUCityModel::get_center_point(int coordinate_zone_id) const {
     return Vector3(center.x, center.y, center.z);
 }
 
-Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::Node &node) {
+Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::Node &node, size_t surface_offset) {
     Ref<PLATEAUMeshData> mesh_data;
     mesh_data.instantiate();
 
@@ -464,7 +555,7 @@ Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::
     PlateauCityObjectList city_object_list;
     PackedStringArray texture_paths;
     if (mesh != nullptr && mesh->hasVertices()) {
-        Ref<ArrayMesh> godot_mesh = convert_mesh(*mesh, city_object_list, texture_paths);
+        Ref<ArrayMesh> godot_mesh = convert_mesh(*mesh, city_object_list, texture_paths, surface_offset);
         if (godot_mesh.is_valid()) {
             mesh_data->set_mesh(godot_mesh);
             mesh_data->set_city_object_list(city_object_list);
@@ -539,7 +630,17 @@ Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::
     Transform3D transform;
     transform.basis = basis;
     transform.origin = Vector3(pos.x, pos.y, pos.z);
+    if (surface_offset) {
+        mesh_data->set_name("part_" + String::num_int64(surface_offset / MAX_SURFACES_PER_MESH));
+        mesh_data->set_transform(Transform3D());
+        return mesh_data;
+    }
     mesh_data->set_transform(transform);
+    if (mesh) {
+        for (size_t start = MAX_SURFACES_PER_MESH; start < mesh->getSubMeshes().size(); start += MAX_SURFACES_PER_MESH) {
+            mesh_data->add_child(convert_node(node, start));
+        }
+    }
 
     // Convert children recursively
     for (size_t i = 0; i < node.getChildCount(); i++) {
@@ -629,7 +730,7 @@ Ref<ImageTexture> PLATEAUCityModel::load_texture_cached(const String &texture_pa
     return texture;
 }
 
-Ref<ArrayMesh> PLATEAUCityModel::convert_mesh(const plateau::polygonMesh::Mesh &mesh, PlateauCityObjectList &out_city_object_list, PackedStringArray &out_texture_paths) {
+Ref<ArrayMesh> PLATEAUCityModel::convert_mesh(const plateau::polygonMesh::Mesh &mesh, PlateauCityObjectList &out_city_object_list, PackedStringArray &out_texture_paths, size_t surface_offset) {
     Ref<ArrayMesh> array_mesh;
     array_mesh.instantiate();
 
@@ -689,7 +790,8 @@ Ref<ArrayMesh> PLATEAUCityModel::convert_mesh(const plateau::polygonMesh::Mesh &
     PackedVector3Array godot_normals = compute_normals(godot_vertices, all_indices);
 
     // Process each submesh with compact per-surface arrays to avoid memory bloat
-    for (size_t sub_idx = 0; sub_idx < sub_meshes.size(); sub_idx++) {
+    const size_t end = std::min(sub_meshes.size(), surface_offset + MAX_SURFACES_PER_MESH);
+    for (size_t sub_idx = surface_offset; sub_idx < end; sub_idx++) {
         const auto &sub_mesh = sub_meshes[sub_idx];
         size_t start_index = sub_mesh.getStartIndex();
         size_t end_index = sub_mesh.getEndIndex();
@@ -987,6 +1089,9 @@ void PLATEAUCityModel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("load", "gml_path"), &PLATEAUCityModel::load);
     ClassDB::bind_method(D_METHOD("is_loaded"), &PLATEAUCityModel::is_loaded);
     ClassDB::bind_method(D_METHOD("get_gml_path"), &PLATEAUCityModel::get_gml_path);
+    ClassDB::bind_method(D_METHOD("index_meshes", "options"), &PLATEAUCityModel::index_meshes);
+    ClassDB::bind_method(D_METHOD("convert_mesh_batch", "indices"), &PLATEAUCityModel::convert_mesh_batch);
+    ClassDB::bind_method(D_METHOD("clear_mesh_index"), &PLATEAUCityModel::clear_mesh_index);
     ClassDB::bind_method(D_METHOD("extract_meshes", "options"), &PLATEAUCityModel::extract_meshes);
     ClassDB::bind_method(D_METHOD("get_center_point", "coordinate_zone_id"), &PLATEAUCityModel::get_center_point);
 

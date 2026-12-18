@@ -192,6 +192,10 @@ public:
 
     // Async API - load/extract in background thread
     void load_async(const String &gml_path);
+    Array index_meshes(const Ref<PLATEAUMeshExtractOptions> &options);
+    TypedArray<PLATEAUMeshData> convert_mesh_batch(const PackedInt32Array &indices);
+    void clear_mesh_index();
+
     void extract_meshes_async(const Ref<PLATEAUMeshExtractOptions> &options);
     bool is_processing() const;
 
@@ -225,9 +229,13 @@ private:
     // Material cache to share identical materials across submeshes (reduces RID count)
     mutable HashMap<String, Ref<StandardMaterial3D>> material_cache_;
 
+    // Native source geometry is retained for one GML. No Godot resources live in this index.
+    std::shared_ptr<plateau::polygonMesh::Model> indexed_model_;
+    std::vector<std::pair<size_t, size_t>> indexed_nodes_;
+
     // Helper methods for mesh conversion
-    Ref<PLATEAUMeshData> convert_node(const plateau::polygonMesh::Node &node);
-    Ref<ArrayMesh> convert_mesh(const plateau::polygonMesh::Mesh &mesh, plateau::polygonMesh::CityObjectList &out_city_object_list, PackedStringArray &out_texture_paths);
+    Ref<PLATEAUMeshData> convert_node(const plateau::polygonMesh::Node &node, size_t surface_offset = 0);
+    Ref<ArrayMesh> convert_mesh(const plateau::polygonMesh::Mesh &mesh, plateau::polygonMesh::CityObjectList &out_city_object_list, PackedStringArray &out_texture_paths, size_t surface_offset);
     Ref<StandardMaterial3D> create_material(const plateau::polygonMesh::SubMesh &sub_mesh);
 
     // Compute flat normals for mesh
