@@ -315,7 +315,18 @@ Ref<PLATEAURnWay> PLATEAURnWay::create(const Ref<PLATEAURnLineString> &line, boo
     return way;
 }
 
+bool PLATEAURnWay::insert_point(int index, const Vector3 &point) {
+    if (!line_string_.is_valid() || !point.is_finite() || index <= 0 || index >= get_point_count()) return false;
+    auto points = line_string_->get_points();
+    int pos = is_reversed_ ? points.size() - index : index;
+    if (point.is_equal_approx(points[pos-1]) || point.is_equal_approx(points[pos])) return false;
+    points.insert(pos, point);
+    line_string_->set_points(points);
+    return true;
+}
+
 void PLATEAURnWay::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("insert_point", "index", "point"), &PLATEAURnWay::insert_point);
     ClassDB::bind_method(D_METHOD("set_line_string", "line"), &PLATEAURnWay::set_line_string);
     ClassDB::bind_method(D_METHOD("get_line_string"), &PLATEAURnWay::get_line_string);
     ClassDB::bind_method(D_METHOD("set_is_reversed", "reversed"), &PLATEAURnWay::set_is_reversed);
@@ -1414,30 +1425,6 @@ Ref<ArrayMesh> PLATEAURnModel::generate_mesh() const {
     }
 
     return st->commit();
-}
-
-Dictionary PLATEAURnModel::serialize() const {
-    Dictionary result;
-    result["factory_version"] = factory_version_;
-
-    // Serialize roads, intersections, sidewalks
-    // Implementation would be more complete
-
-    return result;
-}
-
-Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
-    Ref<PLATEAURnModel> model;
-    model.instantiate();
-
-    if (data.has("factory_version")) {
-        model->set_factory_version(data["factory_version"]);
-    }
-
-    // Deserialize roads, intersections, sidewalks
-    // Implementation would be more complete
-
-    return model;
 }
 
 int64_t PLATEAURnModel::allocate_id() {

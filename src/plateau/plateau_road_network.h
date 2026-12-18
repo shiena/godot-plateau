@@ -139,6 +139,7 @@ public:
     PLATEAURnWay();
     ~PLATEAURnWay();
 
+    bool insert_point(int index, const Vector3 &point);
     void set_line_string(const Ref<PLATEAURnLineString> &line);
     Ref<PLATEAURnLineString> get_line_string() const;
 
