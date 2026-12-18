@@ -30,19 +30,24 @@ func _init() -> void:
 	var ok: bool = city.get_child_count() == 0
 	var sources := {}
 	var features := {}
+	var by_level := {9: {}, 10: {}, 11: {}}
 	var catalog: Dictionary = city.catalog
 	var json_path := entry.get_base_dir().path_join(city.directory).path_join("catalog.json")
 	var store := PLATEAUDynamicTileMetaStore.from_json(JSON.parse_string(FileAccess.get_file_as_string(json_path)))
 	ok = ok and store.get_tile_count() == catalog.tiles.size()
 	for tile in catalog.tiles:
-		if writer.levels and tile.zoom_level != 11:
-			continue
 		var block: Node3D = city.instantiate_tile(tile)
 		if not block:
 			ok = false
 			continue
 		ok = ok and block.get_meta("plateau_reference_point") == city.get_meta("plateau_reference_point")
 		for mi in block.find_children("*","MeshInstance3D",true,false):
+			var ids: Dictionary = mi.get_meta("city_objects", {})
+			for key in ids:
+				if key.y == -1:
+					by_level[int(tile.zoom_level)][ids[key]] = true
+			if writer.levels and tile.zoom_level != 11:
+				continue
 			var id := Portable.get_gml_id_from_face(mi,0,true)
 			if id.is_empty() or features.has(id):
 				ok = false
@@ -50,6 +55,9 @@ func _init() -> void:
 		sources[tile.source] = true
 		block.free()
 	ok = ok and sources.size() == paths.size() and not features.is_empty()
+	if writer.levels:
+		print("unique primary IDs by level=", [by_level[9].size(), by_level[10].size(), by_level[11].size()])
+		ok = ok and by_level[9] == by_level[11] and by_level[10] == by_level[11]
 	var before := FileAccess.get_sha256(entry)
 	writer.cancelled = true
 	ok = ok and writer.convert(paths, entry, options) == ERR_SKIP and FileAccess.get_sha256(entry) == before

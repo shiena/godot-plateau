@@ -111,7 +111,7 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 		if not _groups.has(key):
 			_groups[key] = group
 		group = _groups[key]
-	var rows := model.index_meshes(options)
+	var rows := _index(model, options, levels or options.highest_lod_only)
 	if rows.is_empty():
 		return OK
 	var err := _write_level(model, rows, options, source, group, file_index, 11 if levels else 10)
@@ -145,13 +145,28 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 			if ids == low_ids:
 				level.min_lod = 1
 				level.max_lod = 1
-		var merged := model.index_meshes(level)
+		var merged := _index(model, level, true)
 		if merged.is_empty():
 			return ERR_CANT_CREATE
 		err = _write_level(model, merged, level, source, group, file_index, zoom)
 		if err != OK:
 			return err
 	return OK
+
+## libplateau's area filter compares against LODs outside the requested range.
+## Area group IDs already separate objects by their highest source LOD.
+static func _index(model: PLATEAUCityModel, options: PLATEAUMeshExtractOptions, highest: bool) -> Array:
+	var saved := options.highest_lod_only
+	options.highest_lod_only = false
+	var rows := model.index_meshes(options)
+	options.highest_lod_only = saved
+	if not highest or options.min_lod == options.max_lod:
+		return rows
+	var by_id := {}
+	for row in rows:
+		if not by_id.has(row.id) or row.lod > by_id[row.id].lod:
+			by_id[row.id] = row
+	return by_id.values()
 
 func _write_level(model: PLATEAUCityModel, rows: Array, options: PLATEAUMeshExtractOptions,
 		source: String, group: String, index: int, zoom: int) -> Error:
@@ -237,7 +252,7 @@ func _save_batch(model: PLATEAUCityModel, chunk: Dictionary, source: String, opt
 		return ERR_CANT_CREATE
 	var importer := PLATEAUImporter.new()
 	importer.generate_collision = collision
-	importer.show_only_max_lod = not options.highest_lod_only
+	importer.show_only_max_lod = not (levels or options.highest_lod_only)
 	var root := importer.import_to_portable_scene(data, address, _geo, options, source)
 	importer.free()
 	if not root:
