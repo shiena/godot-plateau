@@ -315,7 +315,7 @@ protected:
     static void _bind_methods();
 
 private:
-    Ref<PLATEAURnRoad> parent_road_;
+    uint64_t parent_road_ = 0;
     Ref<PLATEAURnWay> left_way_;
     Ref<PLATEAURnWay> right_way_;
     Ref<PLATEAURnWay> prev_border_;
@@ -385,6 +385,8 @@ public:
     // Get unique ID
     void set_id(int64_t id);
     int64_t get_id() const;
+    void set_gml_id(const String &id) { gml_id_ = id; }
+    String get_gml_id() const { return gml_id_; }
 
     // Check if this is a road or intersection
     virtual bool is_road() const { return false; }
@@ -395,6 +397,7 @@ protected:
 
 private:
     int64_t id_;
+    String gml_id_;
 };
 
 /**
@@ -457,8 +460,9 @@ protected:
     static void _bind_methods();
 
 private:
-    Ref<PLATEAURnRoadBase> prev_;
-    Ref<PLATEAURnRoadBase> next_;
+    // The model owns the network. Reciprocal links must not keep removed roads alive.
+    uint64_t prev_ = 0;
+    uint64_t next_ = 0;
     TypedArray<PLATEAURnLane> main_lanes_;
     Ref<PLATEAURnLane> median_lane_;
     TypedArray<PLATEAURnSideWalk> sidewalks_;

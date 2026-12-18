@@ -534,11 +534,11 @@ PLATEAURnLane::~PLATEAURnLane() {
 }
 
 void PLATEAURnLane::set_parent_road(const Ref<PLATEAURnRoad> &road) {
-    parent_road_ = road;
+    parent_road_ = road.is_valid() ? road->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoad> PLATEAURnLane::get_parent_road() const {
-    return parent_road_;
+    return Ref<PLATEAURnRoad>(Object::cast_to<PLATEAURnRoad>(ObjectDB::get_instance(parent_road_)));
 }
 
 void PLATEAURnLane::set_left_way(const Ref<PLATEAURnWay> &way) {
@@ -659,13 +659,29 @@ Ref<PLATEAURnWay> PLATEAURnLane::create_center_way() const {
     return PLATEAURnWay::create(line);
 }
 
+static TypedArray<PLATEAURnLane> adjacent_lanes(Ref<PLATEAURnRoad> road, bool next) {
+    TypedArray<PLATEAURnLane> lanes;
+    if (road.is_null()) return lanes;
+    Ref<PLATEAURnRoadBase> neighbor = next ? road->get_next() : road->get_prev();
+    if (neighbor.is_null()) return lanes;
+    Ref<PLATEAURnRoad> other = neighbor;
+    if (other.is_valid()) return other->get_main_lanes();
+    Ref<PLATEAURnIntersection> junction = neighbor;
+    if (junction.is_null()) return lanes;
+    const auto edges = junction->get_edges();
+    for (int i = 0; i < edges.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> edge = edges[i];
+        if (edge.is_valid() && edge->get_road() != road) lanes.append_array(edge->get_connected_lanes());
+    }
+    return lanes;
+}
+
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_prev_lanes() const {
-    // Would need connection tracking
-    return TypedArray<PLATEAURnLane>();
+    return adjacent_lanes(get_parent_road(), is_reversed_);
 }
 
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_next_lanes() const {
-    return TypedArray<PLATEAURnLane>();
+    return adjacent_lanes(get_parent_road(), !is_reversed_);
 }
 
 void PLATEAURnLane::reverse() {
@@ -840,6 +856,9 @@ int64_t PLATEAURnRoadBase::get_id() const {
 }
 
 void PLATEAURnRoadBase::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("set_gml_id", "id"), &PLATEAURnRoadBase::set_gml_id);
+    ClassDB::bind_method(D_METHOD("get_gml_id"), &PLATEAURnRoadBase::get_gml_id);
+    ADD_PROPERTY(PropertyInfo(Variant::STRING, "gml_id"), "set_gml_id", "get_gml_id");
     ClassDB::bind_method(D_METHOD("set_id", "id"), &PLATEAURnRoadBase::set_id);
     ClassDB::bind_method(D_METHOD("get_id"), &PLATEAURnRoadBase::get_id);
     ClassDB::bind_method(D_METHOD("is_road"), &PLATEAURnRoadBase::is_road);
@@ -859,19 +878,19 @@ PLATEAURnRoad::~PLATEAURnRoad() {
 }
 
 void PLATEAURnRoad::set_prev(const Ref<PLATEAURnRoadBase> &prev) {
-    prev_ = prev;
+    prev_ = prev.is_valid() ? prev->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoadBase> PLATEAURnRoad::get_prev() const {
-    return prev_;
+    return Ref<PLATEAURnRoadBase>(Object::cast_to<PLATEAURnRoadBase>(ObjectDB::get_instance(prev_)));
 }
 
 void PLATEAURnRoad::set_next(const Ref<PLATEAURnRoadBase> &next) {
-    next_ = next;
+    next_ = next.is_valid() ? next->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoadBase> PLATEAURnRoad::get_next() const {
-    return next_;
+    return Ref<PLATEAURnRoadBase>(Object::cast_to<PLATEAURnRoadBase>(ObjectDB::get_instance(next_)));
 }
 
 void PLATEAURnRoad::add_main_lane(const Ref<PLATEAURnLane> &lane) {
@@ -1000,7 +1019,7 @@ Ref<PLATEAURnWay> PLATEAURnRoad::get_merged_side_way(bool left) const {
 
 void PLATEAURnRoad::reverse() {
     // Swap prev/next
-    Ref<PLATEAURnRoadBase> temp = prev_;
+    auto temp = prev_;
     prev_ = next_;
     next_ = temp;
 
@@ -1349,17 +1368,6 @@ bool PLATEAURnModel::check() const {
         }
     }
     return true;
-}
-
-Ref<PLATEAURnModel> PLATEAURnModel::create_from_mesh_data(const TypedArray<PLATEAUMeshData> &mesh_data_array) {
-    Ref<PLATEAURnModel> model;
-    model.instantiate();
-
-    // This would parse road mesh data to extract network structure
-    // For now, just create an empty model
-    UtilityFunctions::push_warning("PLATEAURnModel::create_from_mesh_data not fully implemented");
-
-    return model;
 }
 
 Ref<ArrayMesh> PLATEAURnModel::generate_mesh() const {
