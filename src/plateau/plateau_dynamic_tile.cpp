@@ -564,7 +564,11 @@ void PLATEAUDynamicTileManager::force_load_tiles(const PackedStringArray &addres
     cancel_load();
     Dictionary seen;
     for (int i = 0; i < addresses.size(); i++) {
-        if (!address_to_tile_.has(addresses[i]) || seen.has(addresses[i])) continue;
+        if (!address_to_tile_.has(addresses[i])) {
+            batch_failed_ = true;
+            continue;
+        }
+        if (seen.has(addresses[i])) continue;
         seen[addresses[i]] = true;
         Ref<PLATEAUDynamicTile> tile = address_to_tile_[addresses[i]];
         if (!tile->get_loaded_instance()) load_queue_.push(tile);
@@ -574,6 +578,8 @@ void PLATEAUDynamicTileManager::force_load_tiles(const PackedStringArray &addres
 
 void PLATEAUDynamicTileManager::cancel_load() {
     ++generation_;
+    generated_ = 0;
+    batch_failed_ = false;
     load_queue_ = {};
     unload_queue_ = {};
 }
@@ -805,7 +811,15 @@ void PLATEAUDynamicTileManager::process_queues() {
         Ref<PLATEAUDynamicTile> tile = load_queue_.front();
         load_queue_.pop();
         load_tile(tile);
+        if (batch != generation_) return;
+        if (tile->get_load_state() == PLATEAUDynamicTile::LOAD_STATE_LOADED) ++generated_;
+        else batch_failed_ = true;
         processed++;
+    }
+    if (batch == generation_ && load_queue_.empty() && unload_queue_.empty() && generated_ > 0) {
+        int count = generated_;
+        generated_ = 0;
+        if (!batch_failed_) emit_signal("tiles_loaded", count);
     }
 }
 
@@ -915,6 +929,7 @@ void PLATEAUDynamicTileManager::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "force_high_resolution_addresses"), "set_force_high_resolution_addresses", "get_force_high_resolution_addresses");
 
     ADD_SIGNAL(MethodInfo("initialized"));
+    ADD_SIGNAL(MethodInfo("tiles_loaded", PropertyInfo(Variant::INT, "count")));
     ADD_SIGNAL(MethodInfo("tile_loaded", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));
     ADD_SIGNAL(MethodInfo("tile_unloading", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));
     ADD_SIGNAL(MethodInfo("tile_unloaded", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));

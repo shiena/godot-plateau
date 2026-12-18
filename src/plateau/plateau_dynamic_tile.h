@@ -306,6 +306,8 @@ private:
     std::atomic<bool> is_processing_;
     // These queues are consumed on the scene thread, including signal callbacks.
     uint64_t generation_ = 0;
+    int generated_ = 0;
+    bool batch_failed_ = false;
     std::queue<Ref<PLATEAUDynamicTile>> load_queue_;
     std::queue<Ref<PLATEAUDynamicTile>> unload_queue_;
 

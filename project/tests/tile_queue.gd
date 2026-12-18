@@ -26,6 +26,7 @@ func _run() -> void:
 	manager.tile_base_path = "user://queue_%d" % OS.get_process_id()
 	DirAccess.make_dir_recursive_absolute(manager.tile_base_path)
 	root.add_child(manager)
+	manager.tiles_loaded.connect(func(count): events.append("done%d" % count))
 	manager.tile_loaded.connect(func(tile): events.append(tile.address))
 	var packed := PackedScene.new()
 	var temp := Node3D.new()
@@ -49,7 +50,19 @@ func _run() -> void:
 	await _frames()
 	for ref in refs:
 		ok = ok and ref.get_ref() == null
-	ok = ok and events == PackedStringArray(["a","c"]) and manager.get_child_count() == 1
+	ok = ok and events == PackedStringArray(["a","c","done1"]) and manager.get_child_count() == 1
+	events.clear()
+	manager.initialize(_catalog(["a","b","missing"]))
+	manager.force_load_tiles(["a","b"])
+	await _frames()
+	manager.force_load_tiles([])
+	await _frames()
+	ok = ok and events == PackedStringArray(["a","b","done2"])
+	events.clear()
+	manager.initialize(_catalog(["a","missing"]))
+	manager.force_load_tiles(["a","missing"])
+	await _frames()
+	ok = ok and events == PackedStringArray(["a"])
 	manager.cleanup()
 	await _frames()
 	ok = ok and manager.get_child_count() == 0
