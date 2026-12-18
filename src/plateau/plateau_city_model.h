@@ -130,6 +130,10 @@ public:
     // Used to bake the index->gml_id mapping into node metadata so it survives .scn save/load
     Dictionary get_city_object_index_map() const;
 
+    // Additional features in a merged mesh, indexed by GML ID.
+    void set_features(const Dictionary &features) { features_ = features; }
+    Dictionary get_features() const { return features_; }
+
     // Texture paths for each surface (for export)
     void set_texture_paths(const PackedStringArray &paths);
     PackedStringArray get_texture_paths() const;
@@ -150,6 +154,7 @@ private:
     String gml_id_;
     int64_t city_object_type_;
     Dictionary attributes_;
+    Dictionary features_;
     plateau::polygonMesh::CityObjectList city_object_list_;
 
     // Texture paths for each surface (for export)

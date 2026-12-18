@@ -205,6 +205,10 @@ void PLATEAUImporter::bake_metadata_to_node(Node *node, const Ref<PLATEAUMeshDat
         node->set_meta("attributes", attributes);
     }
 
+    const Dictionary features = mesh_data->get_features();
+    if (!features.is_empty()) {
+        node->set_meta("plateau_features", features);
+    }
     Dictionary city_objects = mesh_data->get_city_object_index_map();
     if (!city_objects.is_empty()) {
         node->set_meta("city_objects", city_objects);

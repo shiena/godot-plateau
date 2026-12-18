@@ -194,7 +194,7 @@ TypedArray<Node3D> PLATEAUInstancedCityModel::get_city_objects(Node3D *gml_trans
         Node3D *child = Object::cast_to<Node3D>(children[i].operator Object*());
         if (child && child->get_name() == lod_name) {
             // Found LOD node, get all MeshInstance3D children
-            TypedArray<Node> lod_children = child->get_children();
+            TypedArray<Node> lod_children = child->find_children("*", "MeshInstance3D", true, false);
             for (int j = 0; j < lod_children.size(); j++) {
                 MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(lod_children[j].operator Object*());
                 if (mesh) {
@@ -308,7 +308,7 @@ void PLATEAUInstancedCityModel::apply_lod_settings() {
                 if (!lod_node) {
                     continue;
                 }
-                TypedArray<Node> children = lod_node->get_children();
+                TypedArray<Node> children = lod_node->find_children("*", "MeshInstance3D", true, false);
                 for (int k = 0; k < children.size(); k++) {
                     MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
                     if (mesh) {
@@ -336,7 +336,7 @@ void PLATEAUInstancedCityModel::apply_lod_settings() {
                 continue;
             }
 
-            TypedArray<Node> children = lod_node->get_children();
+            TypedArray<Node> children = lod_node->find_children("*", "MeshInstance3D", true, false);
             for (int k = 0; k < children.size(); k++) {
                 MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
                 if (mesh) {
@@ -369,7 +369,7 @@ void PLATEAUInstancedCityModel::reset_lod_settings() {
                 continue;
             }
 
-            TypedArray<Node> children = lod_node->get_children();
+            TypedArray<Node> children = lod_node->find_children("*", "MeshInstance3D", true, false);
             for (int k = 0; k < children.size(); k++) {
                 MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
                 if (mesh) {

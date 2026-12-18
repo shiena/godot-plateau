@@ -15,6 +15,7 @@
 ##   "city_object_type": int     - PLATEAUCityObjectType bit flag
 ##   "attributes": Dictionary    - CityGML attributes (nested Dictionaries)
 ##   "city_objects": Dictionary  - {Vector2i(primary, atomic): gml_id} UV2 lookup table
+##   "plateau_features": Dictionary - additional GML IDs mapped to type and attributes
 ## Root metadata keys (portable scenes):
 ##   "plateau_portable", "plateau_zone_id", "plateau_reference_point",
 ##   "plateau_unit_scale", "plateau_coordinate_system", "plateau_min_lod",
@@ -166,10 +167,25 @@ static func show_all(root: Node) -> void:
 			n3d.visible = true
 
 
+## Resolve a building or a part in a merged mesh without the source GML.
+static func get_feature(node: Node, gml_id: String) -> Dictionary:
+	if node == null or gml_id.is_empty():
+		return {}
+	if get_gml_id(node) == gml_id:
+		return {"gml_id": gml_id, "city_object_type": get_city_object_type(node),
+			"attributes": get_attributes(node)}
+	var features: Dictionary = node.get_meta("plateau_features", {})
+	if not features.has(gml_id):
+		return {}
+	var info: Dictionary = features[gml_id]
+	return {"gml_id": gml_id, "city_object_type": info.city_object_type,
+		"attributes": info.get("attributes", {})}
+
+
 ## Find the MeshInstance3D carrying the given gml_id (linear search).
 static func find_by_gml_id(root: Node, gml_id: String) -> Node:
 	for node in _walk(root):
-		if node.has_meta("gml_id") and String(node.get_meta("gml_id")) == gml_id:
+		if not get_feature(node, gml_id).is_empty():
 			return node
 	return null
 
@@ -196,7 +212,7 @@ static func get_gml_id_from_uv2(node: Node, uv2: Vector2) -> String:
 ## PLATEAUImporter (generate_collision=true). face_index is the value from the
 ## raycast result dictionary; faces are concatenated over surfaces in order,
 ## matching the collision shape layout.
-static func get_gml_id_from_face(mesh_instance: MeshInstance3D, face_index: int) -> String:
+static func get_gml_id_from_face(mesh_instance: MeshInstance3D, face_index: int, primary := false) -> String:
 	if mesh_instance == null or mesh_instance.mesh == null or face_index < 0:
 		return ""
 	var mesh := mesh_instance.mesh
@@ -205,18 +221,23 @@ static func get_gml_id_from_face(mesh_instance: MeshInstance3D, face_index: int)
 		var arrays := mesh.surface_get_arrays(s)
 		if arrays.is_empty():
 			continue
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		@warning_ignore("integer_division")
 		var face_count := indices.size() / 3 if indices.size() > 0 else vertices.size() / 3
 		if remaining < face_count:
+			if arrays[Mesh.ARRAY_TEX_UV2] == null:
+				return ""
 			var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 			if uv2s.is_empty():
 				return ""
 			var vertex_index := indices[remaining * 3] if indices.size() > 0 else remaining * 3
 			if vertex_index >= uv2s.size():
 				return ""
-			return get_gml_id_from_uv2(mesh_instance, uv2s[vertex_index])
+			var uv := uv2s[vertex_index]
+			if primary:
+				uv.y = -1
+			return get_gml_id_from_uv2(mesh_instance, uv)
 		remaining -= face_count
 	return ""
 

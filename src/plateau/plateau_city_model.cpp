@@ -284,6 +284,8 @@ void PLATEAUMeshData::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_gml_id_from_uv", "uv"), &PLATEAUMeshData::get_gml_id_from_uv);
     ClassDB::bind_method(D_METHOD("get_city_object_index_map"), &PLATEAUMeshData::get_city_object_index_map);
 
+    ClassDB::bind_method(D_METHOD("get_features"), &PLATEAUMeshData::get_features);
+
     // Texture path methods for export
     ClassDB::bind_method(D_METHOD("set_texture_paths", "paths"), &PLATEAUMeshData::set_texture_paths);
     ClassDB::bind_method(D_METHOD("get_texture_paths"), &PLATEAUMeshData::get_texture_paths);
@@ -499,6 +501,27 @@ Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::
             Dictionary attrs = convert_attributes(city_obj->getAttributes());
             mesh_data->set_attributes(attrs);
         }
+    }
+
+    // Keep per-feature records even when several buildings share a single node.
+    // Skip the representative: its attributes are already serialized on the node.
+    if (city_model_ && city_object_list.size() > 1) {
+        Dictionary features;
+        const auto indices = city_object_list.getAllKeys();
+        for (const auto &index : *indices) {
+            const auto &id = city_object_list.getAtomicGmlID(index);
+            const String key = String::utf8(id.c_str());
+            if (key == mesh_data->get_gml_id() || features.has(key)) continue;
+            const auto *obj = city_model_->getCityObjectById(id);
+            if (!obj) continue;
+            Dictionary record;
+            record["city_object_type"] = static_cast<int64_t>(obj->getType());
+            if (!obj->getAttributes().empty()) {
+                record["attributes"] = convert_attributes(obj->getAttributes());
+            }
+            features[key] = record;
+        }
+        mesh_data->set_features(features);
     }
 
     // Set local transform (position, rotation, scale)
