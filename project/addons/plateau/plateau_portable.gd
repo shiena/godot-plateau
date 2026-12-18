@@ -284,6 +284,8 @@ static func _walk(node: Node) -> Array[Node]:
 
 static func _set_owner_recursive(node: Node, owner: Node) -> void:
 	if node != owner:
+		if node.has_meta("plateau_transient_tile"):
+			return
 		node.owner = owner
 	for child in node.get_children():
 		_set_owner_recursive(child, owner)
