@@ -46,3 +46,27 @@ func select_item(id: int) -> void:
 	selected_id = id if items.has(id) else 0
 	if selected_id:
 		get_surface(selected_id).material_overlay = _highlight
+
+## Test pavement faces, ignoring paint and editor overlays. Work in local
+## coordinates so rotated and scaled scene instances are picked correctly.
+func pick(origin: Vector3, direction: Vector3) -> int:
+	var local_origin := to_local(origin)
+	var ray := (global_transform.basis.inverse() * direction).normalized()
+	var nearest := INF
+	var found := 0
+	for id in items:
+		var surface := get_surface(id)
+		if not surface.is_visible_in_tree() or surface.mesh.get_surface_count() == 0:
+			continue
+		if surface.mesh.get_aabb().grow(0.001).intersects_ray(local_origin, ray) == null:
+			continue
+		var faces: PackedVector3Array = surface.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, faces.size(), 3):
+			var hit = Geometry3D.ray_intersects_triangle(local_origin, ray, faces[i], faces[i + 1], faces[i + 2])
+			if hit == null:
+				continue
+			var distance := local_origin.distance_squared_to(hit)
+			if distance < nearest or (is_equal_approx(distance, nearest) and items[id].is_intersection()):
+				found = id
+				nearest = distance
+	return found

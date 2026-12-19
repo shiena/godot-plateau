@@ -33,6 +33,15 @@ func _run() -> void:
 	instance.free()
 	parent.free()
 
+	var bridge := Layer.new()
+	bridge.network_data = var_to_bytes(Roads.sample(4).serialize())
+	root.add_child(bridge)
+	var front := bridge.pick(Vector3(5, 20, 0), Vector3.DOWN)
+	var back := bridge.pick(Vector3(5, 5, 0), Vector3.DOWN)
+	ok = ok and bridge.items[front].gml_id == "bridge" and bridge.items[back].gml_id == "east"
+	ok = ok and bridge.pick(Vector3(90, 5, 0), Vector3.DOWN) == 0
+	bridge.free()
+
 	# Rebuild from a saved area mesh in the scene's coordinate frame.
 	var city := PLATEAUCityModel.new()
 	city.load(paths[0])

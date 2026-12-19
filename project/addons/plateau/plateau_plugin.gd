@@ -19,6 +19,7 @@ func _enter_tree() -> void:
 	add_control_to_dock(EditorPlugin.DOCK_SLOT_RIGHT_UL, dock_panel)
 	road_panel = RoadPanel.new()
 	road_panel.setup(self)
+	set_input_event_forwarding_always_enabled()
 	add_control_to_bottom_panel(road_panel, "PLATEAU Roads")
 	add_tool_menu_item("PLATEAU: Edit Roads", _open_roads)
 
@@ -60,6 +61,11 @@ func _exit_tree() -> void:
 		converter_dialog.queue_free()
 
 	print("[PLATEAU] Plugin disabled")
+
+func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
+	if is_instance_valid(road_panel) and road_panel.viewport_input(camera, event):
+		return EditorPlugin.AFTER_GUI_INPUT_STOP
+	return EditorPlugin.AFTER_GUI_INPUT_PASS
 
 func _open_roads() -> void:
 	make_bottom_panel_item_visible(road_panel)

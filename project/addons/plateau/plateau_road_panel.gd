@@ -9,6 +9,7 @@ var layer: Layer
 var zone := SpinBox.new()
 var files := FileDialog.new()
 var search := LineEdit.new()
+var picking := CheckButton.new()
 var results := ItemList.new()
 var summary := Label.new()
 var details := Label.new()
@@ -34,6 +35,10 @@ func setup(editor: EditorPlugin) -> void:
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	toolbar.add_child(summary)
+	picking.text = "Edit in 3D"
+	picking.button_pressed = true
+	picking.tooltip_text = "Click the road surface to select it. Turn off to use normal scene selection."
+	toolbar.add_child(picking)
 
 	var body := HSplitContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -130,6 +135,7 @@ func _exit_tree() -> void:
 
 func _refresh() -> void:
 	search.editable = layer != null
+	picking.disabled = layer == null
 	if not layer or not layer.model:
 		summary.text = "No active road layer"
 		notice("Select an existing road layer or create one in a 3D scene.")
@@ -222,3 +228,21 @@ func create_layer(root: Node3D, network: PLATEAURnModel) -> void:
 	selection.clear()
 	selection.add_node(target)
 	_sync_selection()
+
+func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
+	if not is_visible_in_tree() or not picking.button_pressed or not layer or not layer.is_visible_in_tree():
+		return false
+	if layer.get_parent() != EditorInterface.get_edited_scene_root():
+		return false
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed or event.shift_pressed:
+		return false
+	if event.pressed:
+		var id := layer.pick(camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
+		if id and not search.text.is_empty():
+			search.clear()
+			_refresh_list("")
+		choose(id)
+		notice("Selected in the 3D view." if id else "Click a road surface or use the list.")
+	return true
