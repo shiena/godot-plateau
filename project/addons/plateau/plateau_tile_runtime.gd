@@ -4,6 +4,80 @@ extends Node3D
 ## This script is embedded in the entry scene. Keep it independent of the SDK.
 const LARGE_TILE_NODES := 128
 
+class RetiringTile:
+	var node: WeakRef
+	var cost: int
+	var metadata := []
+
+	func _init(instance: Node3D) -> void:
+		node = weakref(instance)
+		cost = instance.get_meta("plateau_cost")
+
+
+## Only the scene thread changes residency. A tile keeps its reservation
+## from admission until its node is actually gone, including queue_free().
+class TileState:
+	var resident := {}
+	var retiring := {}
+	var failed := {}
+	var failed_groups := {}
+	var reserved_nodes := 0
+
+	func available(key: String) -> bool:
+		return not (resident.has(key) or retiring.has(key) or failed.has(key))
+
+	func fits(cost: int, max_nodes: int, max_tiles: int) -> bool:
+		return reserved_nodes + cost <= max_nodes and resident.size() + retiring.size() < max_tiles
+
+	func admit(key: String, node: Node3D, cost: int) -> void:
+		assert(available(key))
+		node.set_meta("plateau_cost", cost)
+		resident[key] = node
+		reserved_nodes += cost
+
+	func retire(key: String) -> void:
+		retiring[key] = RetiringTile.new(resident[key])
+		resident.erase(key)
+
+	func collect(discard: Array) -> void:
+		for key in retiring.keys():
+			var entry: RetiringTile = retiring[key]
+			if not entry.node.get_ref():
+				reserved_nodes -= entry.cost
+				if not entry.metadata.is_empty():
+					discard.append(entry.metadata)
+				retiring.erase(key)
+
+	func fail(tile: Dictionary, levels: bool) -> void:
+		failed[tile.address] = true
+		if levels and int(tile.zoom_level) != 9:
+			failed_groups[tile.group_name] = true
+
+	func retry() -> void:
+		failed.clear()
+		failed_groups.clear()
+
+	func matches(wanted: Dictionary) -> bool:
+		if not wanted.has_all(resident.keys()):
+			return false
+		# A failed overview stays in the plan until an explicit retry.
+		if resident.size() != wanted.size():
+			for key in wanted:
+				if not resident.has(key) and not failed.has(key):
+					return false
+		return true
+
+	func usage() -> Dictionary:
+		var nodes := reserved_nodes
+		var remaining := retiring.size()
+		for entry in retiring.values():
+			if not entry.node.get_ref():
+				nodes -= entry.cost
+				remaining -= 1
+		return {"tiles": resident.size() + remaining, "nodes": nodes,
+			"retiring": remaining, "failed": failed.size()}
+
+
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
 @export_range(1, 10000) var max_tiles := 128:
@@ -43,14 +117,10 @@ var _discard := []
 		_dirty = true
 
 var _layers := {}
-var _loaded := {}
-var _retiring := {}
 var _wanted := {}
-var _failed := {}
 var _last_position := Vector3.INF
-var _reserved_nodes := 0
+var _state := TileState.new()
 var _dirty := false
-var _failed_groups := {}
 
 func _ready() -> void:
 	# The headless dummy renderer cannot safely allocate RIDs from worker threads.
@@ -74,7 +144,7 @@ func finish_reads() -> void:
 func _process(_delta: float) -> void:
 	if Engine.is_editor_hint() and not preview_in_editor:
 		_service_workers()
-		if not _loaded.is_empty():
+		if not _state.resident.is_empty():
 			clear_tiles()
 		return
 	if auto_update:
@@ -97,8 +167,7 @@ static func _distance(box: AABB, pos: Vector3) -> float:
 
 func update_position(local_position: Vector3) -> void:
 	# Explicit requests allow retrying tiles after they have been repaired.
-	_failed.clear()
-	_failed_groups.clear()
+	_state.retry()
 	_plan(local_position)
 
 func _plan(local_position: Vector3) -> void:
@@ -112,7 +181,7 @@ func _plan(local_position: Vector3) -> void:
 	sorted.sort_custom(func(a, b): return _distance(bounds(a), local_position) < _distance(bounds(b), local_position))
 	var total := 0
 	for tile in sorted:
-		if _failed.has(tile.address):
+		if _state.failed.has(tile.address):
 			continue
 		if _wanted.size() >= max_tiles:
 			break
@@ -146,7 +215,7 @@ func _plan_levels(pos: Vector3) -> void:
 			group.distance = -1
 	sorted.sort_custom(func(a,b): return a.distance < b.distance)
 	for group in sorted:
-		if _failed_groups.has(group.id):
+		if _state.failed_groups.has(group.id):
 			continue
 		for zoom in [11,10]:
 			var radius := near_distance if zoom == 11 else middle_distance
@@ -165,8 +234,8 @@ func _plan_levels(pos: Vector3) -> void:
 
 func _display(keys: Array, show_layer: bool) -> void:
 	for key in keys:
-		if _loaded.has(key):
-			var node: Node3D = _loaded[key]
+		if _state.resident.has(key):
+			var node: Node3D = _state.resident[key]
 			node.visible = show_layer
 			node.process_mode = Node.PROCESS_MODE_INHERIT if show_layer else Node.PROCESS_MODE_DISABLED
 
@@ -174,17 +243,15 @@ func _refresh_visibility() -> void:
 	for layer in _layers.values():
 		var ready: bool = not layer.detail.is_empty()
 		for key in layer.detail:
-			if not _loaded.has(key):
+			if not _state.resident.has(key):
 				ready = false
 				break
 		_display(layer.base, not ready)
 		_display(layer.detail, ready)
 
 func _release(key: String) -> void:
-	var instance: Node = _loaded[key]
 	_display([key], false)
-	_retiring[key] = [weakref(instance), int(instance.get_meta("plateau_cost")), []]
-	_loaded.erase(key)
+	_state.retire(key)
 
 # Hold references until Godot has removed the node. The last reference to
 # a merged tile can own thousands of nested CityGML attribute dictionaries.
@@ -222,30 +289,22 @@ func _retire(all := false) -> int:
 	if not all and threaded_loading and slots <= 0:
 		return 0
 	var cost := 0
-	for entry in _retiring.values():
-		var instance: Node = entry[0].get_ref()
+	for entry in _state.retiring.values():
+		var instance: Node = entry.node.get_ref()
 		if not instance:
 			continue
-		if not all and cost and cost + entry[1] > unload_budget:
+		if not all and cost and cost + entry.cost > unload_budget:
 			break
 		if not instance.is_queued_for_deletion():
 			if threaded_loading:
-				_hold_metadata(instance, entry[2])
+				_hold_metadata(instance, entry.metadata)
 			instance.queue_free()
 		# A second step in the same frame still consumes these reservations.
-		cost += int(entry[1])
+		cost += int(entry.cost)
 		slots -= 1
 		if not all and threaded_loading and slots <= 0:
 			break
 	return cost
-
-func _collect() -> void:
-	for key in _retiring.keys():
-		if not _retiring[key][0].get_ref():
-			_reserved_nodes -= int(_retiring[key][1])
-			if not _retiring[key][2].is_empty():
-				_discard.append(_retiring[key][2])
-			_retiring.erase(key)
 
 func _discard_ready() -> void:
 	if threaded_loading:
@@ -254,35 +313,21 @@ func _discard_ready() -> void:
 
 func clear_tiles() -> void:
 	_discard_ready()
-	_failed.clear()
-	_failed_groups.clear()
+	_state.retry()
 	_last_position = Vector3.INF
 	_wanted.clear()
-	for key in _loaded.keys():
+	for key in _state.resident.keys():
 		_release(key)
 	_retire(true)
 
-## Count only live nodes, even between queue_free() and the next step().
 func usage() -> Dictionary:
-	var nodes := _reserved_nodes
-	var retiring := _retiring.size()
-	for entry in _retiring.values():
-		if not entry[0].get_ref():
-			nodes -= int(entry[1])
-			retiring -= 1
-	return {"tiles": _loaded.size() + retiring, "nodes": nodes,
-		"retiring": retiring, "failed": _failed.size()}
+	return _state.usage()
 
 func is_streaming() -> bool:
-	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
+	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _state.retiring.is_empty()
 		or not _discard.is_empty() or not _disposals.is_empty() or (_dirty and _last_position.is_finite())
-		or not _wanted.has_all(_loaded.keys())):
+		or not _state.matches(_wanted)):
 		return true
-	# An unavailable overview stays in the plan until an explicit retry.
-	if _loaded.size() != _wanted.size():
-		for key in _wanted:
-			if not _loaded.has(key) and not _failed.has(key):
-				return true
 	return false
 
 func diagnostics() -> Dictionary:
@@ -291,8 +336,8 @@ func diagnostics() -> Dictionary:
 	result["waiting"] = _ready_tiles.keys()
 	result["wanted"] = _wanted.size()
 	result["requested"] = _wanted.keys()
-	result["resident"] = _loaded.keys()
-	result["errors"] = _failed.keys()
+	result["resident"] = _state.resident.keys()
+	result["errors"] = _state.failed.keys()
 	result["retries"] = _retries
 	result["discard_batches"] = _discard.size()
 	result["disposing"] = not _disposals.is_empty()
@@ -321,7 +366,7 @@ func _poll() -> void:
 
 func _request(retiring := 0) -> void:
 	# Stop speculative reads while cancelled scenes await disposal.
-	if not _discard.is_empty() or _loaded.size() == _wanted.size():
+	if not _discard.is_empty() or _state.resident.size() == _wanted.size():
 		return
 	var levels: bool = catalog.get("levels", false)
 	# Prepare only one node-heavy scene at a time. Other slots can still
@@ -333,7 +378,7 @@ func _request(retiring := 0) -> void:
 				large_busy = true
 				break
 	for key in _wanted:
-		if _loaded.has(key) or _failed.has(key) or _pending.has(key) or _ready_tiles.has(key) or _retiring.has(key):
+		if not _state.available(key) or _pending.has(key) or _ready_tiles.has(key):
 			continue
 		# All base tiles precede details. Count outstanding base reads against
 		# the travel limit before dispatching any detail requests.
@@ -353,7 +398,7 @@ func _request(retiring := 0) -> void:
 			_ready_tiles[key] = null
 
 func _service_workers() -> void:
-	_collect()
+	_state.collect(_discard)
 	_poll()
 	_pump_disposal()
 
@@ -363,14 +408,14 @@ func step() -> void:
 	if _dirty and _last_position.is_finite():
 		_plan(_last_position)
 	var leaving := []
-	for key in _loaded:
+	for key in _state.resident:
 		if not _wanted.has(key):
 			leaving.append(key)
 	# Start small merged subtrees first. Their large dictionaries can then
 	# be released while the main thread removes the node-heavy detail tiles.
 	if threaded_loading and leaving.size() > 1:
 		leaving.sort_custom(func(a, b):
-			return _loaded[a].get_meta("plateau_cost") < _loaded[b].get_meta("plateau_cost"))
+			return _state.resident[a].get_meta("plateau_cost") < _state.resident[b].get_meta("plateau_cost"))
 	for key in leaving:
 		_release(key)
 	var retiring := _retire()
@@ -386,12 +431,11 @@ func step() -> void:
 	for key in _wanted:
 		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):
 			continue
-		if _loaded.has(key) or _failed.has(key) or _retiring.has(key):
+		if not _state.available(key):
 			continue
 		var tile: Dictionary = _wanted[key]
-		if _reserved_nodes + tile.nodes > max_nodes or _loaded.size() + _retiring.size() >= max_tiles:
+		if not _state.fits(tile.nodes, max_nodes, max_tiles):
 			return
-		_reserved_nodes += int(tile.nodes)
 		var instance: Node3D
 		if threaded_loading:
 			instance = _instantiate(_ready_tiles[key])
@@ -403,15 +447,11 @@ func step() -> void:
 		else:
 			instance = instantiate_tile(tile)
 		if not instance:
-			_reserved_nodes -= int(tile.nodes)
-			_failed[key] = true
-			if catalog.get("levels", false) and int(tile.zoom_level) != 9:
-				_failed_groups[tile.group_name] = true
+			_state.fail(tile, catalog.get("levels", false))
 			# Discard the incomplete layer as a unit on the next frame.
 			_dirty = true
 			return
-		instance.set_meta("plateau_cost", tile.nodes)
-		_loaded[key] = instance
+		_state.admit(key, instance, tile.nodes)
 		add_child(instance)
 		_refresh_visibility()
 		return

@@ -8,7 +8,7 @@ func _init() -> void:
 
 # A few nodes can own many nested records. Keep an external reference
 # to one record and watch an unreferenced object in another.
-func _tile(city: Node, id: String, retained: Dictionary) -> WeakRef:
+func _tile(city: Node, id: String, retained: Dictionary, extra := 0) -> WeakRef:
 	var block := Node3D.new()
 	block.name = id
 	var mi := MeshInstance3D.new()
@@ -21,9 +21,9 @@ func _tile(city: Node, id: String, retained: Dictionary) -> WeakRef:
 	mi.set_meta("attributes",retained)
 	block.add_child(mi)
 	city.add_child(block)
-	block.set_meta("plateau_cost",2)
-	city._loaded[id] = block
-	city._reserved_nodes += 2
+	for i in extra:
+		block.add_child(Node3D.new())
+	city._state.admit(id, block, 2 + extra)
 	return weakref(marker)
 
 func _replan() -> bool:
@@ -38,9 +38,7 @@ func _replan() -> bool:
 	for i in 150:
 		block.add_child(Node3D.new())
 	city.add_child(block)
-	block.set_meta("plateau_cost",151)
-	city._loaded["large"] = block
-	city._reserved_nodes = 151
+	city._state.admit("large", block, 151)
 	var next := Node3D.new()
 	next.name = "next"
 	var packed := PackedScene.new()
@@ -49,7 +47,7 @@ func _replan() -> bool:
 	city._ready_tiles["next"] = packed
 	city._wanted["next"] = {"address":"next", "nodes":1}
 	city.step()
-	var ok := block.is_queued_for_deletion() and not city._loaded.has("next")
+	var ok := block.is_queued_for_deletion() and not city._state.resident.has("next")
 	ok = ok and city.usage().nodes == 151 and city._ready_tiles.has("next")
 	# Change direction after scheduling deletion but before the next integration.
 	var stale: WeakRef = weakref(packed)
@@ -104,12 +102,8 @@ func _mixed_release() -> bool:
 	city.parallel_disposals = 2
 	city.unload_budget = 128
 	var retained := {"attributes":{"name":"Building C"}}
-	var refs := [_tile(city,"large",retained)]
-	var large: Node = city._loaded["large"]
-	for i in 150:
-		large.add_child(Node3D.new())
-	large.set_meta("plateau_cost",152)
-	city._reserved_nodes += 150
+	var refs := [_tile(city,"large",retained,150)]
+	var large: Node = city._state.resident["large"]
 	for key in ["small_a","small_b","small_c"]:
 		refs.append(_tile(city,key,retained))
 	city.step()
