@@ -20,6 +20,9 @@ extends Node3D
 var _retries := 0
 var _pending := {}
 var _ready_tiles := {}
+var _disposal: Thread
+var _discard := []
+
 
 
 @export var near_distance := 500.0:
@@ -59,8 +62,14 @@ func finish_reads() -> void:
 		task.worker.wait_to_finish()
 	_pending.clear()
 	_ready_tiles.clear()
+	if _disposal:
+		_disposal.wait_to_finish()
+		_disposal = null
+	_discard.clear()
 
 func _process(_delta: float) -> void:
+	_collect()
+	_pump_disposal()
 	_poll()
 	if Engine.is_editor_hint() and not preview_in_editor:
 		if not _loaded.is_empty():
@@ -172,10 +181,41 @@ func _refresh_visibility() -> void:
 func _release(key: String) -> void:
 	var instance: Node = _loaded[key]
 	_display([key], false)
-	_retiring[key] = [weakref(instance), int(instance.get_meta("plateau_cost"))]
+	_retiring[key] = [weakref(instance), int(instance.get_meta("plateau_cost")), []]
 	_loaded.erase(key)
 
+# Hold references until Godot has removed the node. The last reference to
+# a merged tile can own thousands of nested CityGML attribute dictionaries.
+static func _hold_metadata(instance: Node, refs: Array) -> void:
+	for mi in instance.find_children("*", "MeshInstance3D", true, false):
+		for key in [&"city_objects", &"plateau_features", &"attributes"]:
+			if mi.has_meta(key):
+				refs.append(mi.get_meta(key))
+
+static func _drop_references(batch: Array) -> void:
+	# Never clear the dictionaries themselves. Feature queries can retain them.
+	batch.clear()
+
+func _pump_disposal() -> void:
+	if _disposal:
+		if _disposal.is_alive():
+			return
+		_disposal.wait_to_finish()
+		_disposal = null
+	if _discard.is_empty():
+		return
+	var batch := _discard
+	_discard = []
+	var worker := Thread.new()
+	if threaded_loading and worker.start(_drop_references.bind(batch)) == OK:
+		_disposal = worker
+	else:
+		_drop_references(batch)
+
 func _retire(all := false) -> void:
+	# At most one batch may wait behind the running worker during travel.
+	if not all and not _discard.is_empty():
+		return
 	var cost := 0
 	for entry in _retiring.values():
 		var instance: Node = entry[0].get_ref()
@@ -183,6 +223,8 @@ func _retire(all := false) -> void:
 			continue
 		if not all and cost and cost + entry[1] > unload_budget:
 			break
+		if threaded_loading:
+			_hold_metadata(instance, entry[2])
 		instance.queue_free()
 		cost += int(entry[1])
 
@@ -190,6 +232,8 @@ func _collect() -> void:
 	for key in _retiring.keys():
 		if not _retiring[key][0].get_ref():
 			_reserved_nodes -= int(_retiring[key][1])
+			if not _retiring[key][2].is_empty():
+				_discard.append(_retiring[key][2])
 			_retiring.erase(key)
 
 func clear_tiles() -> void:
@@ -207,6 +251,11 @@ func usage() -> Dictionary:
 	return {"tiles": _loaded.size() + _retiring.size(), "nodes": _reserved_nodes,
 		"retiring": _retiring.size(), "failed": _failed.size()}
 
+func is_streaming() -> bool:
+	return (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
+		or not _discard.is_empty() or _disposal != null or (_dirty and _last_position.is_finite())
+		or not _loaded.has_all(_wanted.keys()))
+
 func diagnostics() -> Dictionary:
 	var result := usage()
 	result["reading"] = _pending.keys()
@@ -215,6 +264,8 @@ func diagnostics() -> Dictionary:
 	result["resident"] = _loaded.keys()
 	result["errors"] = _failed.keys()
 	result["retries"] = _retries
+	result["discard_batches"] = _discard.size()
+	result["disposing"] = _disposal != null
 	return result
 
 static func _load_scene(path: String) -> PackedScene:
