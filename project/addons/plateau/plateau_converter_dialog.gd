@@ -674,6 +674,11 @@ static func create_dialog() -> AcceptDialog:
 	progress_label.name = "ProgressLabel"
 	progress_label.text = "Preparing..."
 	progress_section.add_child(progress_label)
+	var stop := Button.new()
+	stop.name = "StopTileImport"
+	stop.text = "区画の変換を中止"
+	stop.hide()
+	progress_section.add_child(stop)
 
 	# Load saved settings
 	var saved_settings = _load_settings()
@@ -1614,7 +1619,21 @@ static func _do_import(
 		settings.enable_texture_packing = texture_packing
 		settings.texture_packing_resolution = texture_resolution
 		var entry := String(output_base).path_join(scene_name + "_tiles.tscn")
-		var status := writer.convert(PackedStringArray(gml_paths), entry, settings)
+		var stop: Button = dialog.find_child("StopTileImport", true, false)
+		var cancel := func(): writer.cancelled = true
+		stop.show()
+		stop.pressed.connect(cancel)
+		dialog.tree_exiting.connect(cancel)
+		var status := await writer.convert(PackedStringArray(gml_paths), entry, settings, dialog.get_tree())
+		if not is_instance_valid(dialog):
+			return
+		stop.pressed.disconnect(cancel)
+		dialog.tree_exiting.disconnect(cancel)
+		stop.hide()
+		if status == ERR_SKIP:
+			_import_finished(dialog, false, progress_label)
+			progress_label.text = "変換を中止しました。以前の入口シーンを引き続き使用できます。"
+			return
 		if status != OK:
 			push_error("PLATEAU: %s (%s)" % [error_string(status), entry])
 		else:

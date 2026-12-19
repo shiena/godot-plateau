@@ -21,10 +21,13 @@ var _geo: PLATEAUGeoReference
 var _groups := {}
 
 ## Write a new generation, then publish its entry only after checking every tile.
-func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtractOptions) -> Error:
+func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtractOptions,
+		tree: SceneTree = null) -> Error:
 	if paths.is_empty() or entry.get_extension() != "tscn" or tile_budget < 1 or tile_budget > 60000:
 		return ERR_INVALID_PARAMETER
 	_groups.clear()
+	if cancelled:
+		return ERR_SKIP
 	var generation := "tiles_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	_folder = entry.get_base_dir().path_join(generation)
 	if DirAccess.dir_exists_absolute(_folder):
@@ -41,7 +44,11 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 	paths = paths.duplicate()
 	paths.sort()
 	for i in paths.size():
+		if cancelled:
+			return ERR_SKIP
 		progress.emit(i, paths.size(), paths[i])
+		if tree:
+			await tree.process_frame
 		if cancelled:
 			return ERR_SKIP
 		err = _convert_file(paths[i], i, options)

@@ -16,7 +16,7 @@ func _run() -> void:
 		options.max_lod = 2
 		options.export_appearance = true
 		var src := args[0].path_join("udx/bldg/53392642_bldg_6697_op2.gml")
-		print("s3tc=", OS.has_feature("s3tc"), " write=",writer.convert([src],entry,options))
+		print("s3tc=", OS.has_feature("s3tc"), " write=",await writer.convert([src],entry,options))
 		quit()
 		return
 	var camera := Camera3D.new()

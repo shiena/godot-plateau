@@ -20,7 +20,7 @@ func _init() -> void:
 	writer.progress.connect(func(i, n, p): print("converting ", i+1,"/",n," ",p.get_file()))
 	var entry: String = args[1] if args.size() > 1 else "res://out/city.tscn"
 	writer.tile_budget = int(args[2]) if args.size() > 2 else 2000
-	var err := writer.convert(paths, entry, options)
+	var err := await writer.convert(paths, entry, options, self)
 	if err != OK:
 		print(error_string(err))
 		quit(1)
@@ -60,7 +60,7 @@ func _init() -> void:
 		ok = ok and by_level[9] == by_level[11] and by_level[10] == by_level[11]
 	var before := FileAccess.get_sha256(entry)
 	writer.cancelled = true
-	ok = ok and writer.convert(paths, entry, options) == ERR_SKIP and FileAccess.get_sha256(entry) == before
+	ok = ok and (await writer.convert(paths, entry, options)) == ERR_SKIP and FileAccess.get_sha256(entry) == before
 	print("entry=", entry, " sources=", sources.size(), " tiles=", catalog.tiles.size(),
 		" features=", features.size(), " peak=", OS.get_static_memory_peak_usage(), " ok=", ok)
 	city.free()
