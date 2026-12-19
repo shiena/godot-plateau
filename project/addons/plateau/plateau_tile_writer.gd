@@ -91,6 +91,29 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 	root.free()
 	return err
 
+## Update only the embedded player. The editor decides when to save the entry.
+static func refresh_runtime(root: Node3D) -> Error:
+	if not root or not root.get_meta("plateau_portable", false) or not root.has_method("clear_tiles"):
+		return ERR_INVALID_PARAMETER
+	var catalog = root.get("catalog")
+	if not catalog is Dictionary or catalog.get("version", 0) != 1 or not catalog.has("tiles"):
+		return ERR_INVALID_DATA
+	var settings := {}
+	for key in ["catalog", "directory", "max_tiles", "max_nodes", "auto_update", "preview_in_editor",
+			"near_distance", "middle_distance", "high_resolution_groups"]:
+		settings[key] = root.get(key)
+	var script := GDScript.new()
+	script.source_code = (Runtime as GDScript).source_code
+	var err := script.reload()
+	if err != OK:
+		return err
+	root.call("clear_tiles")
+	root.set_script(script)
+	for key in settings:
+		root.set(key, settings[key])
+	root.set_process(true)
+	return OK
+
 func _check_entry(path: String) -> bool:
 	var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 	if not packed:

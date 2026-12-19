@@ -29,6 +29,14 @@ func _run() -> void:
 	for frame in 12:
 		await process_frame
 	ok = ok and city.usage().tiles == 1 and city.usage().nodes <= 4
+	var directory: String = city.directory
+	var saved := FileAccess.get_sha256(entry)
+	var script = city.get_script()
+	ok = ok and Writer.refresh_runtime(city) == OK
+	ok = ok and city.get_script() != script and city.directory == directory and city.max_nodes == 4
+	ok = ok and FileAccess.get_sha256(entry) == saved
+	await process_frame
+	await process_frame
 	city.max_tiles = 20
 	city.max_nodes = 50000
 	var last: Dictionary

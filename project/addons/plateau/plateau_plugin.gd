@@ -27,6 +27,7 @@ func _enter_tree() -> void:
 
 	# Add tool menu item
 	add_tool_menu_item("PLATEAU Converter...", _on_converter_menu_pressed)
+	add_tool_menu_item("PLATEAU: Update Open Tile Runtime", _update_runtime)
 	add_tool_menu_item("PLATEAU: Rebuild Open Tile", _rebuild_tile)
 	add_tool_menu_item("PLATEAU: Project LOD2 onto Open Overview", _project_overview)
 
@@ -35,6 +36,7 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	# Clean up
 	remove_tool_menu_item("PLATEAU Converter...")
+	remove_tool_menu_item("PLATEAU: Update Open Tile Runtime")
 	remove_tool_menu_item("PLATEAU: Rebuild Open Tile")
 	remove_tool_menu_item("PLATEAU: Project LOD2 onto Open Overview")
 
@@ -86,6 +88,13 @@ func _project_overview() -> void:
 		EditorInterface.mark_scene_as_unsaved()
 	elif err != OK:
 		push_warning("No LOD2 projection applied (%s)" % error_string(err))
+
+func _update_runtime() -> void:
+	var root := EditorInterface.get_edited_scene_root() as Node3D
+	if preload("plateau_tile_writer.gd").refresh_runtime(root) != OK:
+		push_warning("Open a generated PLATEAU entry scene first.")
+		return
+	EditorInterface.mark_scene_as_unsaved()
 
 func _rebuild_tile() -> void:
 	var root := EditorInterface.get_edited_scene_root()
