@@ -78,6 +78,86 @@ class TileState:
 			"retiring": remaining, "failed": failed.size()}
 
 
+## Planning never touches the scene tree or dispatches work.
+class TilePlanner:
+	var wanted := {}
+	var layers := {}
+	var max_tiles: int
+	var max_nodes: int
+
+	static func bounds(tile: Dictionary) -> AABB:
+		var e: Dictionary = tile.extent
+		return AABB(Vector3(e.x, e.y, e.z), Vector3(e.width, e.height, e.depth))
+
+	static func _distance(box: AABB, pos: Vector3) -> float:
+		return pos.distance_squared_to(pos.clamp(box.position, box.end))
+
+	func build(catalog: Dictionary, local_position: Vector3, state: TileState,
+			tile_limit: int, node_limit: int, distances: Vector2, preferred: PackedStringArray) -> void:
+		max_tiles = tile_limit
+		max_nodes = node_limit
+		layers.clear()
+		var tiles: Array = catalog.tiles
+		wanted.clear()
+		if catalog.get("levels", false):
+			_plan_levels(tiles, local_position, state, distances, preferred)
+			return
+		var sorted: Array = tiles.duplicate()
+		sorted.sort_custom(func(a, b): return _distance(bounds(a), local_position) < _distance(bounds(b), local_position))
+		var total := 0
+		for tile in sorted:
+			if state.failed.has(tile.address):
+				continue
+			if wanted.size() >= max_tiles:
+				break
+			if total + tile.nodes <= max_nodes:
+				wanted[tile.address] = tile
+				total += int(tile.nodes)
+
+	func _plan_levels(tiles: Array, pos: Vector3, state: TileState,
+			distances: Vector2, preferred: PackedStringArray) -> void:
+		var groups := {}
+		var cost := 0
+		for tile in tiles:
+			var group: String = tile.group_name
+			if not groups.has(group):
+				groups[group] = {9: [], 10: [], 11: [], "distance": INF, "id": group}
+				layers[group] = {"base": [], "detail": []}
+			var data: Dictionary = groups[group]
+			data[int(tile.zoom_level)].append(tile)
+			data.distance = minf(data.distance, _distance(bounds(tile), pos))
+			if int(tile.zoom_level) == 9:
+				layers[group].base.append(tile.address)
+				wanted[tile.address] = tile
+				cost += int(tile.nodes)
+		if wanted.size() > max_tiles or cost > max_nodes:
+			push_warning("PLATEAU: overview needs max_tiles >= %d and max_nodes >= %d" % [wanted.size(),cost])
+			wanted.clear()
+			return
+		var sorted := groups.values()
+		for group in sorted:
+			if preferred.has(group.id):
+				group.distance = -1
+		sorted.sort_custom(func(a,b): return a.distance < b.distance)
+		for group in sorted:
+			if state.failed_groups.has(group.id):
+				continue
+			for zoom in [11,10]:
+				var radius := distances.x if zoom == 11 else distances.y
+				if group.distance > radius * radius or group[zoom].is_empty():
+					continue
+				var extra := 0
+				for tile in group[zoom]:
+					extra += int(tile.nodes)
+				if cost + extra > max_nodes or wanted.size() + group[zoom].size() > max_tiles:
+					continue
+				for tile in group[zoom]:
+					wanted[tile.address] = tile
+					layers[group.id].detail.append(tile.address)
+				cost += extra
+				break
+
+
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
 @export_range(1, 10000) var max_tiles := 128:
@@ -116,8 +196,7 @@ var _discard := []
 		high_resolution_groups = value
 		_dirty = true
 
-var _layers := {}
-var _wanted := {}
+var _planner := TilePlanner.new()
 var _last_position := Vector3.INF
 var _state := TileState.new()
 var _dirty := false
@@ -158,13 +237,6 @@ func _process(_delta: float) -> void:
 				_plan(pos)
 	step()
 
-static func bounds(tile: Dictionary) -> AABB:
-	var e: Dictionary = tile.extent
-	return AABB(Vector3(e.x, e.y, e.z), Vector3(e.width, e.height, e.depth))
-
-static func _distance(box: AABB, pos: Vector3) -> float:
-	return pos.distance_squared_to(pos.clamp(box.position, box.end))
-
 func update_position(local_position: Vector3) -> void:
 	# Explicit requests allow retrying tiles after they have been repaired.
 	_state.retry()
@@ -173,64 +245,11 @@ func update_position(local_position: Vector3) -> void:
 func _plan(local_position: Vector3) -> void:
 	_dirty = false
 	_last_position = local_position
-	_wanted.clear()
-	if catalog.get("levels", false):
-		_plan_levels(local_position)
-		return
-	var sorted: Array = catalog.tiles.duplicate()
-	sorted.sort_custom(func(a, b): return _distance(bounds(a), local_position) < _distance(bounds(b), local_position))
-	var total := 0
-	for tile in sorted:
-		if _state.failed.has(tile.address):
-			continue
-		if _wanted.size() >= max_tiles:
-			break
-		if total + tile.nodes <= max_nodes:
-			_wanted[tile.address] = tile
-			total += int(tile.nodes)
+	_planner.build(catalog, local_position, _state, max_tiles, max_nodes,
+		Vector2(near_distance, middle_distance), high_resolution_groups)
 
-func _plan_levels(pos: Vector3) -> void:
-	var groups := {}
-	_layers.clear()
-	var cost := 0
-	for tile in catalog.tiles:
-		var group: String = tile.group_name
-		if not groups.has(group):
-			groups[group] = {9: [], 10: [], 11: [], "distance": INF, "id": group}
-			_layers[group] = {"base": [], "detail": []}
-		var data: Dictionary = groups[group]
-		data[int(tile.zoom_level)].append(tile)
-		data.distance = minf(data.distance, _distance(bounds(tile), pos))
-		if int(tile.zoom_level) == 9:
-			_layers[group].base.append(tile.address)
-			_wanted[tile.address] = tile
-			cost += int(tile.nodes)
-	if _wanted.size() > max_tiles or cost > max_nodes:
-		push_warning("PLATEAU: overview needs max_tiles >= %d and max_nodes >= %d" % [_wanted.size(),cost])
-		_wanted.clear()
-		return
-	var sorted := groups.values()
-	for group in sorted:
-		if high_resolution_groups.has(group.id):
-			group.distance = -1
-	sorted.sort_custom(func(a,b): return a.distance < b.distance)
-	for group in sorted:
-		if _state.failed_groups.has(group.id):
-			continue
-		for zoom in [11,10]:
-			var radius := near_distance if zoom == 11 else middle_distance
-			if group.distance > radius * radius or group[zoom].is_empty():
-				continue
-			var extra := 0
-			for tile in group[zoom]:
-				extra += int(tile.nodes)
-			if cost + extra > max_nodes or _wanted.size() + group[zoom].size() > max_tiles:
-				continue
-			for tile in group[zoom]:
-				_wanted[tile.address] = tile
-				_layers[group.id].detail.append(tile.address)
-			cost += extra
-			break
+static func bounds(tile: Dictionary) -> AABB:
+	return TilePlanner.bounds(tile)
 
 func _display(keys: Array, show_layer: bool) -> void:
 	for key in keys:
@@ -240,7 +259,7 @@ func _display(keys: Array, show_layer: bool) -> void:
 			node.process_mode = Node.PROCESS_MODE_INHERIT if show_layer else Node.PROCESS_MODE_DISABLED
 
 func _refresh_visibility() -> void:
-	for layer in _layers.values():
+	for layer in _planner.layers.values():
 		var ready: bool = not layer.detail.is_empty()
 		for key in layer.detail:
 			if not _state.resident.has(key):
@@ -315,7 +334,7 @@ func clear_tiles() -> void:
 	_discard_ready()
 	_state.retry()
 	_last_position = Vector3.INF
-	_wanted.clear()
+	_planner.wanted.clear()
 	for key in _state.resident.keys():
 		_release(key)
 	_retire(true)
@@ -326,7 +345,7 @@ func usage() -> Dictionary:
 func is_streaming() -> bool:
 	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _state.retiring.is_empty()
 		or not _discard.is_empty() or not _disposals.is_empty() or (_dirty and _last_position.is_finite())
-		or not _state.matches(_wanted)):
+		or not _state.matches(_planner.wanted)):
 		return true
 	return false
 
@@ -334,8 +353,8 @@ func diagnostics() -> Dictionary:
 	var result := usage()
 	result["reading"] = _pending.keys()
 	result["waiting"] = _ready_tiles.keys()
-	result["wanted"] = _wanted.size()
-	result["requested"] = _wanted.keys()
+	result["wanted"] = _planner.wanted.size()
+	result["requested"] = _planner.wanted.keys()
 	result["resident"] = _state.resident.keys()
 	result["errors"] = _state.failed.keys()
 	result["retries"] = _retries
@@ -355,18 +374,18 @@ func _poll() -> void:
 			continue
 		var packed = worker.wait_to_finish()
 		_pending.erase(key)
-		if _wanted.has(key) and tile_path(_wanted[key]) == task.path:
+		if _planner.wanted.has(key) and tile_path(_planner.wanted[key]) == task.path:
 			_ready_tiles[key] = packed
 		elif packed:
 			_discard.append(packed)
 	for key in _ready_tiles.keys():
-		if not _wanted.has(key):
+		if not _planner.wanted.has(key):
 			_discard.append(_ready_tiles[key])
 			_ready_tiles.erase(key)
 
 func _request(retiring := 0) -> void:
 	# Stop speculative reads while cancelled scenes await disposal.
-	if not _discard.is_empty() or _state.resident.size() == _wanted.size():
+	if not _discard.is_empty() or _state.resident.size() == _planner.wanted.size():
 		return
 	var levels: bool = catalog.get("levels", false)
 	# Prepare only one node-heavy scene at a time. Other slots can still
@@ -374,23 +393,23 @@ func _request(retiring := 0) -> void:
 	var large_busy := retiring >= LARGE_TILE_NODES
 	if levels:
 		for key in _pending.keys() + _ready_tiles.keys():
-			if int(_wanted.get(key, {}).get("nodes", 0)) >= LARGE_TILE_NODES:
+			if int(_planner.wanted.get(key, {}).get("nodes", 0)) >= LARGE_TILE_NODES:
 				large_busy = true
 				break
-	for key in _wanted:
+	for key in _planner.wanted:
 		if not _state.available(key) or _pending.has(key) or _ready_tiles.has(key):
 			continue
 		# All base tiles precede details. Count outstanding base reads against
 		# the travel limit before dispatching any detail requests.
-		var overview := levels and int(_wanted[key].zoom_level) == 9
+		var overview := levels and int(_planner.wanted[key].zoom_level) == 9
 		var limit := overview_reads if overview else parallel_reads
 		if _pending.size() + _ready_tiles.size() >= limit:
 			break
-		if levels and int(_wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
+		if levels and int(_planner.wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
 			if large_busy:
 				continue
 			large_busy = true
-		var path := tile_path(_wanted[key])
+		var path := tile_path(_planner.wanted[key])
 		var worker := Thread.new()
 		if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
 			_pending[key] = {"path":path,"worker":worker}
@@ -409,7 +428,7 @@ func step() -> void:
 		_plan(_last_position)
 	var leaving := []
 	for key in _state.resident:
-		if not _wanted.has(key):
+		if not _planner.wanted.has(key):
 			leaving.append(key)
 	# Start small merged subtrees first. Their large dictionaries can then
 	# be released while the main thread removes the node-heavy detail tiles.
@@ -428,12 +447,12 @@ func step() -> void:
 	# and instantiation in one frame, even when a reader finishes early.
 	if retiring >= LARGE_TILE_NODES:
 		return
-	for key in _wanted:
+	for key in _planner.wanted:
 		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):
 			continue
 		if not _state.available(key):
 			continue
-		var tile: Dictionary = _wanted[key]
+		var tile: Dictionary = _planner.wanted[key]
 		if not _state.fits(tile.nodes, max_nodes, max_tiles):
 			return
 		var instance: Node3D

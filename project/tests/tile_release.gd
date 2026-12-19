@@ -45,14 +45,14 @@ func _replan() -> bool:
 	packed.pack(next)
 	next.free()
 	city._ready_tiles["next"] = packed
-	city._wanted["next"] = {"address":"next", "nodes":1}
+	city._planner.wanted["next"] = {"address":"next", "nodes":1}
 	city.step()
 	var ok := block.is_queued_for_deletion() and not city._state.resident.has("next")
 	ok = ok and city.usage().nodes == 151 and city._ready_tiles.has("next")
 	# Change direction after scheduling deletion but before the next integration.
 	var stale: WeakRef = weakref(packed)
 	packed = null
-	city._wanted.clear()
+	city._planner.wanted.clear()
 	for i in 60:
 		await process_frame
 		city.step()
@@ -136,21 +136,21 @@ func _read_limits() -> bool:
 	# Missing files reserve a slot without touching a renderer in the headless test.
 	for i in 8:
 		var key := "missing_tile_%d" % i
-		city._wanted[key] = {"address":key, "zoom_level":9 if i < 4 else 11}
+		city._planner.wanted[key] = {"address":key, "zoom_level":9 if i < 4 else 11}
 	city._request()
 	var ok := city._ready_tiles.size() == 4 and not city._ready_tiles.has("missing_tile_4")
 	for i in 3:
 		var key := "missing_tile_%d" % i
 		city._ready_tiles.erase(key)
-		city._wanted.erase(key)
+		city._planner.wanted.erase(key)
 	city._request()
 	ok = ok and city._ready_tiles.size() == 2 and city._ready_tiles.has("missing_tile_4")
-	city._wanted.erase("missing_tile_3")
+	city._planner.wanted.erase("missing_tile_3")
 	city._ready_tiles.clear()
-	city._wanted["missing_tile_4"].nodes = 1906
-	city._wanted["missing_tile_5"].nodes = 1110
-	city._wanted["missing_tile_6"].nodes = 3
-	city._wanted["missing_tile_7"].nodes = 3
+	city._planner.wanted["missing_tile_4"].nodes = 1906
+	city._planner.wanted["missing_tile_5"].nodes = 1110
+	city._planner.wanted["missing_tile_6"].nodes = 3
+	city._planner.wanted["missing_tile_7"].nodes = 3
 	city._request()
 	ok = ok and city._ready_tiles.keys() == ["missing_tile_4", "missing_tile_6"]
 	city._ready_tiles.clear()
@@ -158,6 +158,26 @@ func _read_limits() -> bool:
 	ok = ok and city._ready_tiles.keys() == ["missing_tile_6", "missing_tile_7"]
 	city.free()
 	return ok
+
+func _planning() -> bool:
+	var planner := Runtime.TilePlanner.new()
+	var state := Runtime.TileState.new()
+	var tiles := []
+	for group in ["A", "B"]:
+		for zoom in [9, 10, 11]:
+			tiles.append({"address":group + str(zoom), "group_name":group,
+				"zoom_level":zoom, "nodes":2 if zoom == 11 else 1,
+				"extent":{"x":0 if group == "A" else 100, "y":0, "z":0,
+					"width":1, "height":1, "depth":1}})
+	var catalog := {"tiles":tiles, "levels":true}
+	var preferred := PackedStringArray(["B"])
+	planner.build(catalog, Vector3.ZERO, state, 3, 4, Vector2(5, 10), preferred)
+	var ok := planner.wanted.keys() == ["A9","B9","B11"]
+	state.fail(tiles[5], true)
+	planner.build(catalog, Vector3.ZERO, state, 3, 3, Vector2(5, 10), preferred)
+	ok = ok and planner.wanted.keys() == ["A9","B9","A10"] and planner.layers.B.detail.is_empty()
+	planner.build({"tiles":[tiles[5],tiles[0]]}, Vector3(100,0,0), state, 1, 4, Vector2.ZERO, preferred)
+	return ok and planner.wanted.keys() == ["A9"] and planner.layers.is_empty()
 
 func _run() -> void:
 	var city := Runtime.new()
@@ -190,6 +210,6 @@ func _run() -> void:
 	ok = await _mixed_release() and ok
 	ok = await _parallel_release() and ok
 	ok = await _replan() and ok
-	ok = ok and _read_limits()
+	ok = ok and _read_limits() and _planning()
 	print("tile release ok=",ok)
 	quit(0 if ok else 1)
