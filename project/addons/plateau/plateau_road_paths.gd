@@ -52,6 +52,21 @@ static func sample(spline: Curve3D) -> PackedVector3Array:
 	result.append(spline.get_point_position(spline.point_count-1))
 	return result
 
+static func station(curb: PLATEAURnWay, point: Vector3) -> float:
+	var offset := 0.0
+	var result := 0.0
+	var best := INF
+	for i in curb.get_point_count()-1:
+		var a := curb.get_point(i)
+		var b := curb.get_point(i+1)
+		var p := Geometry3D.get_closest_point_to_segment(point,a,b)
+		var distance := p.distance_squared_to(point)
+		if distance < best:
+			result = offset + p.distance_to(a)
+			best = distance
+		offset += a.distance_to(b)
+	return result / maxf(offset,0.001)
+
 static func bend(road: PLATEAURnRoad, value: PackedVector3Array) -> bool:
 	var old := center(road)
 	var spline := curve(value)
@@ -64,8 +79,12 @@ static func bend(road: PLATEAURnRoad, value: PackedVector3Array) -> bool:
 		paths_to_move.append([part.get_left_way(), part.get_is_reversed()])
 		paths_to_move.append([part.get_right_way(), part.get_is_reversed()])
 	for walk in road.get_sidewalks():
-		for side in [walk.get_inside_way(), walk.get_outside_way()]:
-			paths_to_move.append([side, false])
+		var inside := walk.get_inside_way()
+		var curb := road.get_merged_side_way(walk.get_lane_type() == PLATEAURnSideWalk.SIDEWALK_LEFT_LANE)
+		var start := station(curb,inside.get_lerp_point(0))
+		var end := station(curb,inside.get_lerp_point(1))
+		for side in [inside, walk.get_outside_way()]:
+			paths_to_move.append([side, false, start, end])
 	for pair in paths_to_move:
 		var side: PLATEAURnWay = pair[0]
 		if visited.has(side.line_string):
@@ -75,10 +94,16 @@ static func bend(road: PLATEAURnRoad, value: PackedVector3Array) -> bool:
 		var steps := clampi(ceili(spline.get_baked_length()/1.5), 8, 256)
 		for i in steps + 1:
 			var t := float(i)/steps
-			result.append(aligned.get_lerp_point(t) + spline.sample_baked(t*spline.get_baked_length(), true) - old.get_lerp_point(t))
+			var pos := lerpf(pair[2],pair[3],t) if pair.size() > 2 else t
+			result.append(aligned.get_lerp_point(t) + spline.sample_baked(pos*spline.get_baked_length(), true) - old.get_lerp_point(pos))
 		visited[side.line_string] = [aligned, result]
 	for pair in visited.values():
 		Geo._store(pair[0], pair[1])
+	for walk in road.get_sidewalks():
+		var inside := walk.get_inside_way()
+		var outside := walk.get_outside_way()
+		walk.set_start_edge_way(Profile.Ops._line(inside.get_lerp_point(0),outside.get_lerp_point(0)))
+		walk.set_end_edge_way(Profile.Ops._line(inside.get_lerp_point(1),outside.get_lerp_point(1)))
 	for neighbor in [road.get_prev(), road.get_next()]:
 		if neighbor is PLATEAURnIntersection:
 			neighbor.build_tracks()

@@ -18,7 +18,8 @@ static func lane(a: PLATEAURnWay, b: PLATEAURnWay) -> PLATEAURnLane:
 static func walk(road: PLATEAURnRoad, inside: PLATEAURnWay, outside: PLATEAURnWay, left: bool) -> void:
 	var path := PLATEAURnSideWalk.new()
 	path.set_lane_type(int(PLATEAURnSideWalk.SIDEWALK_LEFT_LANE if left else PLATEAURnSideWalk.SIDEWALK_RIGHT_LANE))
-	path.set_inside_way(inside)
+	# Curb edits propagate the old-to-new vertex mapping to the sidewalk.
+	path.set_inside_way(way(preload("plateau_road_geometry.gd").points(inside)))
 	path.set_outside_way(outside)
 	path.set_start_edge_way(Ops._line(inside.get_point(0), outside.get_point(0)))
 	path.set_end_edge_way(Ops._line(inside.get_point(inside.get_point_count()-1), outside.get_point(outside.get_point_count()-1)))
@@ -28,7 +29,7 @@ static func walk(road: PLATEAURnRoad, inside: PLATEAURnWay, outside: PLATEAURnWa
 # preserve existing border identities wherever the lane order survives.
 static func configure(road: PLATEAURnRoad, forward: int, backward: int, median: float, left_walk: float, right_walk: float, inset := false, one_way := true) -> bool:
 	var count := forward + backward
-	if count < 1 or count > 64 or (median > 0 and mini(forward, backward) == 0):
+	if minf(median,minf(left_walk,right_walk)) < 0 or mini(forward,backward) < 0 or count < 1 or count > 64 or (median > 0 and mini(forward, backward) == 0):
 		return false
 	var left := road.get_merged_side_way(true)
 	var right := road.get_merged_side_way(false)

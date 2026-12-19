@@ -78,7 +78,14 @@ func _profiles() -> bool:
 func _bend() -> bool:
 	var road := Roads.sample(1).get_roads()[0]
 	const Paths = preload("res://addons/plateau/plateau_road_paths.gd")
-	if not Paths.bend(road, [Vector3.LEFT*10,Vector3(-5,1,1),Vector3.ZERO]):
+	if not Profile.configure(road,1,0,0,1,0):
+		return false
+	if not Paths.Geo.resize_lane(road,road.get_main_lanes()[0],false,4.5):
+		return false
+	var walk := road.get_sidewalks()[0]
+	if not is_equal_approx(walk.get_start_edge_way().calc_length(),1.0):
+		return false
+	if not Paths.bend(road, [Paths.center(road).get_point(0),Vector3(-5,1,1),Paths.center(road).get_point(1)]):
 		return false
 	return Paths.center(road).get_lerp_point(0.5).y > 0.9
 
