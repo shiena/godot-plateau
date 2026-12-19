@@ -74,8 +74,41 @@ func import_city(path: String, target: Node3D) -> void:
 ## エディターと道路編集の変更を確認する
 
 - ドックとツールメニューは共通の変換画面を開きます。座標設定を確認するには、取り込んだ都市またはその子を選択し、［Edit GeoReference］をクリックします。
-- 旧版の道路編集APIのうち、処理が未実装だった7メソッドを公開対象から外しました。対象は `split`、`try_merge_neighbor`、`align_lane_borders`、`convert_road_to_intersection`、`convert_intersection_to_road`、`merge_road_groups`、`split_lanes_by_width` です。
+- 道路編集APIの7メソッドを再公開しました。旧版で呼び出していた場合は、以下の変更内容を確認します。
 - 既存のタイルには[入口シーンの更新手順](tiles.ja.md#既存の区画で読み込み処理を更新する)を使用できます。
+
+### 道路の編集結果を確認する
+
+道路モデルはLOD1の道路面から1車線の区間を生成します。幅から推定した車線数や進路は、実際の交通規制と異なる場合があります。
+
+| 呼び出し | 結果と注意点 |
+|---|---|
+| `road.align_lane_borders()` | 各車線の進行方向に対して、始点と終点の境界線を左から右にそろえます。 |
+| `lane.split(2)` | 分割した車線の配列を返します。元の道路は変更しません。分割数は2～64です。分割できない場合は空の配列を返します。 |
+| `model.split_lanes_by_width(3.0)` | 連続区間の各車線について、最も狭い箇所を基準に分割数を推定します。変更した道路数を返します。環状区間や分割後に64車線を超える区間は対象外です。 |
+| `walk.try_merge_neighbor(other)` | 内側と外側の端点が一致すると、`walk`を更新して`true`を返します。`other`は元の一覧に残ります。 |
+| `model.merge_road_groups()` | 車線の向き、属性、端点が一致する連続区間を統合します。統合で減った道路数を返します。 |
+| `model.convert_road_to_intersection(road)` | 道路を同じIDの交差点に置き換えます。交差点に直接つながる道路や環状の道路は変換できません。 |
+| `model.convert_intersection_to_road(junction)` | 変換時に保存した車線と歩道を復元します。元の道路情報がない場合は、車線が対応する2方向の道路を直線でつなぎます。三差路などの分岐は変更しません。 |
+
+相互変換に失敗すると`null`を返します。成功した場合は戻り値を使って編集を続けます。
+
+`split_lanes_by_width()`は、車線の自動分割後に交差点の進路を再生成します。第2引数に`false`を指定すると、影響を受けた交差点の進路を消去します。経路を調べる前に各交差点で`build_tracks()`を呼び出します。
+
+```gdscript
+var model := PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
+var split_count := model.split_lanes_by_width(3.0)
+var removed_count := model.merge_road_groups()
+print(split_count, " roads split, ", removed_count, " roads absorbed")
+var saved := var_to_bytes(model.serialize())
+var restored := PLATEAURnModel.deserialize(bytes_to_var(saved))
+for road in restored.get_roads():
+    print(road.id, road.get_gml_ids())
+```
+
+統合後の`gml_id`は先頭の地物IDです。元の地物ごとに属性を照会するには、`get_gml_ids()`で取得したIDを元の都市モデルと照合します。この一覧は道路単位です。統合後の三角形ごとに元の地物を特定する情報は含みません。
+
+[道路表示スクリプト](../project/addons/plateau/plateau_road_display.gd)を使う場合は、編集後に`regenerate(model)`を呼び出します。道路の統合後は対象IDを指定せず、削除された道路の表示も更新します。
 
 ## 動作を確認する
 
@@ -85,4 +118,4 @@ func import_city(path: String, target: Node3D) -> void:
 python -X utf8 run_godot_tests.py "C:/Godot/Godot_v4.5.1-stable_win64_console.exe"
 ```
 
-テストは一時プロジェクトで実行します。すべて成功すると `25 regression tests passed` と表示されます。新宿の実データを使う移動試験はこの25件に含まれません。
+テストは一時プロジェクトで実行します。すべて成功すると `26 regression tests passed` と表示されます。新宿の実データを使う移動試験はこの26件に含まれません。

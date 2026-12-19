@@ -218,21 +218,15 @@ for gml_transform in city_model.get_gml_transforms():
 Root container for road network data including roads, intersections, and sidewalks.
 
 ```gdscript
-var model = PLATEAURnModel.new()
-
-# Add roads and intersections
-var road = PLATEAURnRoad.new()
-model.add_road(road)
-
-var intersection = PLATEAURnIntersection.new()
-model.add_intersection(intersection)
-
-# Build from mesh data (road package)
-var model2 = PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
-
-# Generate visualization mesh
-var mesh = model.generate_mesh()
+var model := PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
+model.split_lanes_by_width(3.0)
+model.merge_road_groups()
+for road in model.get_roads():
+    print(road.get_gml_ids())
+var mesh := model.generate_mesh()
 ```
+
+See the [road editing tests](project/tests/road_edit.gd) for lane, sidewalk and junction examples.
 
 ## Samples
 

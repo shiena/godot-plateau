@@ -215,21 +215,15 @@ for gml_transform in city_model.get_gml_transforms():
 道路ネットワークデータのルートコンテナ。道路、交差点、歩道を含む。
 
 ```gdscript
-var model = PLATEAURnModel.new()
-
-# 道路と交差点を追加
-var road = PLATEAURnRoad.new()
-model.add_road(road)
-
-var intersection = PLATEAURnIntersection.new()
-model.add_intersection(intersection)
-
-# メッシュデータから構築（道路パッケージ）
-var model2 = PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
-
-# 可視化メッシュを生成
-var mesh = model.generate_mesh()
+var model := PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
+model.split_lanes_by_width(3.0)
+model.merge_road_groups()
+for road in model.get_roads():
+    print(road.get_gml_ids())
+var mesh := model.generate_mesh()
 ```
+
+[道路編集APIの使い方と制約](docs/import-migration.ja.md#道路の編集結果を確認する)を参照してください。
 
 ## サンプル
 
