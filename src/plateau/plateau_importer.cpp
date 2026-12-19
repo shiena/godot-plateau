@@ -121,6 +121,7 @@ PLATEAUInstancedCityModel *PLATEAUImporter::import_to_scene(
     // Create PLATEAUInstancedCityModel as root node
     PLATEAUInstancedCityModel *root = memnew(PLATEAUInstancedCityModel);
     root->set_name(root_name.is_empty() ? "PLATEAU_Import" : root_name);
+    root->set_lod_auto_switch_enabled(!show_only_max_lod_);
 
     // Set GeoReference data if provided
     if (geo_reference.is_valid()) {
@@ -268,45 +269,7 @@ int PLATEAUImporter::parse_lod_from_name(const String &name) {
 }
 
 void PLATEAUImporter::apply_lod_visibility(Node3D *root) {
-    if (!root) {
-        return;
-    }
-
-    // Collect all LOD nodes at the root level and find max LOD
-    TypedArray<Node> children = root->get_children();
-    int max_lod = -1;
-
-    for (int i = 0; i < children.size(); i++) {
-        Node3D *child = Object::cast_to<Node3D>(children[i].operator Object*());
-        if (!child) {
-            continue;
-        }
-
-        int lod = parse_lod_from_name(child->get_name());
-        if (lod > max_lod) {
-            max_lod = lod;
-        }
-    }
-
-    // If no LOD nodes found, nothing to do
-    if (max_lod < 0) {
-        return;
-    }
-
-    // Set visibility: only max LOD is visible
-    for (int i = 0; i < children.size(); i++) {
-        Node3D *child = Object::cast_to<Node3D>(children[i].operator Object*());
-        if (!child) {
-            continue;
-        }
-
-        int lod = parse_lod_from_name(child->get_name());
-        if (lod >= 0) {
-            child->set_visible(lod == max_lod);
-        }
-    }
-
-    UtilityFunctions::print("PLATEAUImporter: Applied LOD visibility (max LOD: ", max_lod, ")");
+    if (root) PLATEAUInstancedCityModel::configure_lods(root, false, true, 0, 0);
 }
 
 void PLATEAUImporter::build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &mesh_data_array, Node3D *parent, Node *owner, bool retain_data) {
