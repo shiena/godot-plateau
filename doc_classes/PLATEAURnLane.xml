@@ -9,6 +9,13 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="split" qualifiers="const">
+			<return type="PLATEAURnLane[]" />
+			<param index="0" name="split_num" type="int" />
+			<description>
+				Return 2 to 64 equal-width lanes, left to right. The original lane and its parent are unchanged. Adjacent lanes share a boundary. Invalid geometry or counts return an empty array.
+			</description>
+		</method>
 		<method name="is_valid_way" qualifiers="const">
 			<return type="bool" />
 			<description>

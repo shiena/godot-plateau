@@ -268,6 +268,8 @@ public:
     PLATEAURnLane();
     ~PLATEAURnLane();
 
+    TypedArray<PLATEAURnLane> split(int split_num) const;
+
     void set_parent_road(const Ref<PLATEAURnRoad> &road);
     Ref<PLATEAURnRoad> get_parent_road() const;
 

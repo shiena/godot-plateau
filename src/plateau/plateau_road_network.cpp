@@ -101,7 +101,7 @@ Vector3 PLATEAURnLineString::get_lerp_point(float t) const {
     float current_length = 0.0f;
     for (int i = 1; i < points_.size(); i++) {
         float segment_length = points_[i - 1].distance_to(points_[i]);
-        if (current_length + segment_length >= target_length) {
+        if (segment_length > 0 && current_length + segment_length >= target_length) {
             float segment_t = (target_length - current_length) / segment_length;
             return points_[i - 1].lerp(points_[i], segment_t);
         }
@@ -698,18 +698,18 @@ TypedArray<PLATEAURnLane> PLATEAURnLane::get_next_lanes() const {
 void PLATEAURnLane::reverse() {
     is_reversed_ = !is_reversed_;
 
-    // Swap left/right
-    Ref<PLATEAURnWay> temp = left_way_;
-    left_way_ = right_way_;
-    right_way_ = temp;
-
-    // Swap prev/next borders
-    temp = prev_border_;
-    prev_border_ = next_border_;
-    next_border_ = temp;
+    auto flip = [](const Ref<PLATEAURnWay> &way) {
+        return way.is_valid() ? way->reversed_way() : Ref<PLATEAURnWay>();
+    };
+    const auto left = left_way_, start = prev_border_;
+    left_way_ = flip(right_way_);
+    right_way_ = flip(left);
+    prev_border_ = flip(next_border_);
+    next_border_ = flip(start);
 }
 
 void PLATEAURnLane::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("split", "split_num"), &PLATEAURnLane::split);
     ClassDB::bind_method(D_METHOD("set_parent_road", "road"), &PLATEAURnLane::set_parent_road);
     ClassDB::bind_method(D_METHOD("get_parent_road"), &PLATEAURnLane::get_parent_road);
     ClassDB::bind_method(D_METHOD("set_left_way", "way"), &PLATEAURnLane::set_left_way);
