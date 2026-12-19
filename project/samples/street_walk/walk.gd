@@ -49,15 +49,22 @@ func _ready() -> void:
 		get_viewport().msaa_3d = Viewport.MSAA_4X
 	labels.add_translation(preload("places.ja.translation"))
 	labels.add_translation(preload("places.en.translation"))
+	labels.add_translation(preload("controls.ja.translation"))
+	labels.add_translation(preload("controls.en.translation"))
+	$HUD/Controls.language_requested.connect(_toggle_language)
 	$HUD/LandmarkPanel.labels = labels
-	set_language("ja")
+	set_language(TranslationServer.get_locale())
 	_select_character()
 	reset_view()
 
 func set_language(language: String) -> void:
-	labels.locale = language
+	labels.locale = "en" if TranslationServer.standardize_locale(language).get_slice("_", 0) == "en" else "ja"
 	# Keep the visible building and the fade progress during a language change.
 	$HUD/LandmarkPanel.refresh($Shinjuku, $Highlight.selected_id)
+	$HUD/Controls.set_labels(labels, dashing, moving)
+
+func _toggle_language() -> void:
+	set_language("ja" if labels.locale == "en" else "en")
 
 func _select_character() -> void:
 	$Gobot.visible = character == Character.GOBOT
@@ -132,6 +139,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		idle = 0.0
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_L:
+				_toggle_language()
+				get_viewport().set_input_as_handled()
+				return
 			KEY_TAB:
 				character = Character.SOPHIA if character == Character.GOBOT else Character.GOBOT
 				get_viewport().set_input_as_handled()

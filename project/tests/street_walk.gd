@@ -288,18 +288,58 @@ func _run_cycle(actor: Node3D) -> bool:
 	print(actor.name, " run sole bounds=", lowest, "/", highest)
 	return absf(lowest) < 0.025 and highest > 0.08 and highest < 0.28
 
+func _language(city: Node) -> bool:
+	var controls = city.get_node("HUD/Controls")
+	var panel = city.get_node("HUD/LandmarkPanel")
+	var highlight = city.get_node("Highlight")
+	var selected: String = highlight.selected_id
+	var view: Transform3D = city.camera.global_transform
+	var position: float = city.distance
+	var global_locale := TranslationServer.get_locale()
+	var event := InputEventKey.new()
+	event.keycode = KEY_L
+	event.pressed = true
+	root.push_input(event)
+	event.echo = true
+	root.push_input(event)
+	event.echo = false
+	event.pressed = false
+	root.push_input(event)
+	var ok: bool = controls._language.text == "日本語" and panel.title.text == "Keio Plaza Hotel Tokyo"
+	ok = ok and controls._speed.text == "Run" and controls._pause.text == "Pause"
+	ok = await _controls(city) and ok
+	_key(city, KEY_SPACE)
+	_key(city, KEY_P)
+	ok = ok and controls._speed.text == "Walk" and controls._pause.text == "Resume"
+	for down in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = controls._language.get_global_rect().get_center()
+		click.pressed = down
+		root.push_input(click, true)
+		ok = ok and not city.dragging
+	ok = ok and controls._language.text == "English" and panel.title.text == "京王プラザホテル"
+	ok = ok and controls._speed.text == "歩く" and controls._pause.text == "再開"
+	ok = ok and city.dashing and not city.moving and city.distance == position
+	ok = ok and city.camera.global_transform == view and highlight.selected_id == selected
+	ok = ok and TranslationServer.get_locale() == global_locale
+	_key(city, KEY_R)
+	print("Language key and button ok=", ok)
+	return ok
+
 func _controls(city: Node) -> bool:
-	var bar: Control = city.get_node("HUD/Controls")
+	var bar = city.get_node("HUD/Controls")
 	var original := root.size
 	var ok := true
 	for resolution in [Vector2i(640, 360), Vector2i(1280, 720)]:
 		root.size = resolution
 		for frame in 3:
 			await RenderingServer.frame_post_draw
-		var bounds := bar.get_global_rect()
+		var bounds: Rect2 = bar.get_global_rect()
 		var screen := root.get_visible_rect()
-		var labels := bar.find_children("*", "Label", true, false)
-		ok = ok and labels.size() == 14 and screen.encloses(bounds)
+		var labels: Array = bar.find_children("*", "Label", true, false)
+		ok = ok and labels.size() == 15 and screen.encloses(bounds)
+		ok = ok and bounds.grow(1).encloses(bar._language.get_global_rect())
 		ok = ok and bounds.position.y >= screen.size.y * 0.82
 		ok = ok and absf(bounds.get_center().x - screen.get_center().x) < 1.0
 		for label in labels:
@@ -377,6 +417,8 @@ func _run() -> void:
 		push_error("The walk test needs a renderer to sample the animated mesh.")
 		quit(1)
 		return
+	var previous_locale := TranslationServer.get_locale()
+	TranslationServer.set_locale("ja_JP")
 	var city = load(ENTRY).instantiate()
 	var before := root.msaa_3d
 	root.add_child(city)
@@ -384,6 +426,7 @@ func _run() -> void:
 	city.set_process(false)
 	var ok := _metadata(city) and _route(city) and _tour(city)
 	ok = await _panel(city) and ok
+	ok = await _language(city) and ok
 	ok = await _controls(city) and ok
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
@@ -436,11 +479,15 @@ func _run() -> void:
 	ok = ok and city.moving and city.distance == city.START
 	ok = ok and actor.player.current_animation == "Walk"
 	city.free()
+	TranslationServer.set_locale("en_US")
 	var alternate = load(ENTRY).instantiate()
 	alternate.character = alternate.Character.SOPHIA
 	root.add_child(alternate)
 	await RenderingServer.frame_post_draw
 	ok = ok and alternate.actor == alternate.get_node("Sophia") and not alternate.get_node("Gobot").visible
+	ok = ok and alternate.get_node("HUD/LandmarkPanel").title.text == "Keio Plaza Hotel Tokyo"
+	ok = ok and alternate.get_node("HUD/Controls")._pause.text == "Pause"
+	TranslationServer.set_locale(previous_locale)
 	alternate.free()
 	await process_frame
 	ok = ok and root.msaa_3d == before

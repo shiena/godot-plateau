@@ -1,5 +1,9 @@
-## Non-interactive hints. Keep each key and its action together on narrow screens.
+## Keep each key and its action together on narrow screens.
 extends PanelContainer
+
+signal language_requested
+
+const Localizer = preload("res://addons/plateau/localization/plateau_localization.gd")
 
 const FONT = preload("walk_font.tres")
 const GAP := 20
@@ -10,6 +14,9 @@ var _keys := HBoxContainer.new()
 var _view := HBoxContainer.new()
 var _speed: Label
 var _pause: Label
+var _language := Button.new()
+var _labels: Localizer
+var _captions := {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -29,23 +36,31 @@ func _ready() -> void:
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", GAP)
 		_groups.add_child(row)
-	_speed = _hint(_keys, "Space", "ダッシュ")
-	_pause = _hint(_keys, "P", "一時停止")
-	_hint(_keys, "Tab", "キャラ切替")
-	_hint(_keys, "C", "視点切替")
-	_hint(_view, "左ドラッグ", "回転")
-	_hint(_view, "ホイール", "ズーム")
-	_hint(_view, "R", "リセット")
+	_speed = _hint(_keys, "Space")
+	_pause = _hint(_keys, "P")
+	_hint(_keys, "Tab", "WALK_CHARACTER")
+	_hint(_keys, "C", "WALK_VIEW")
+	_hint(_view, "WALK_DRAG", "WALK_ORBIT")
+	_hint(_view, "WALK_WHEEL", "WALK_ZOOM")
+	_hint(_view, "R", "WALK_RESET")
+	_pair(_view, "L").add_child(_language)
+	_language.name = "Language"
+	_language.focus_mode = Control.FOCUS_NONE
+	_language.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_language.flat = true
+	_language.add_theme_font_override("font", FONT)
+	_language.add_theme_font_size_override("font_size", 15)
+	_language.add_theme_color_override("font_color", Color("8af2ff"))
+	_language.pressed.connect(language_requested.emit)
 	get_viewport().size_changed.connect(_fit)
-	_fit()
 
-func _hint(row: HBoxContainer, key: String, action: String) -> Label:
+func _pair(row: HBoxContainer, key: String) -> HBoxContainer:
 	var pair := HBoxContainer.new()
 	pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pair.add_theme_constant_override("separation", 7)
 	row.add_child(pair)
 	var cap := Label.new()
-	cap.text = key
+	_captions[cap] = key
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.custom_minimum_size.x = 27
 	cap.add_theme_font_override("font", FONT)
@@ -62,18 +77,39 @@ func _hint(row: HBoxContainer, key: String, action: String) -> Label:
 	style.content_margin_bottom = 3
 	cap.add_theme_stylebox_override("normal", style)
 	pair.add_child(cap)
+	return pair
+
+func _hint(row: HBoxContainer, key: String, action := "") -> Label:
+	var pair := _pair(row, key)
 	var label := Label.new()
-	label.text = action
+	if not action.is_empty():
+		_captions[label] = action
 	label.add_theme_font_override("font", FONT)
 	label.add_theme_font_size_override("font_size", 15)
 	pair.add_child(label)
-	# Keep adjacent keys still when the shorter action is shown.
-	label.custom_minimum_size.x = label.get_minimum_size().x
 	return label
 
+func set_labels(labels: Localizer, dashing: bool, moving: bool) -> void:
+	_labels = labels
+	for control in _captions:
+		var key: String = _captions[control]
+		control.text = labels.text(key, key)
+	_language.text = labels.text("WALK_LANGUAGE", "English")
+	_reserve(_speed, "WALK_RUN", "WALK_WALK")
+	_reserve(_pause, "WALK_PAUSE", "WALK_RESUME")
+	set_actions(dashing, moving)
+	_fit()
+
+# Keep adjacent keys still when the shorter action is shown.
+func _reserve(label: Label, first: String, second: String) -> void:
+	label.text = _labels.text(first, first)
+	var width := label.get_minimum_size().x
+	label.text = _labels.text(second, second)
+	label.custom_minimum_size.x = maxf(width, label.get_minimum_size().x)
+
 func set_actions(dashing: bool, moving: bool) -> void:
-	_speed.text = "歩く" if dashing else "ダッシュ"
-	_pause.text = "一時停止" if moving else "再開"
+	_speed.text = _labels.text("WALK_WALK", "歩く") if dashing else _labels.text("WALK_RUN", "ダッシュ")
+	_pause.text = _labels.text("WALK_PAUSE", "一時停止") if moving else _labels.text("WALK_RESUME", "再開")
 
 func _fit() -> void:
 	var area := get_viewport_rect().size

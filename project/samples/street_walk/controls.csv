@@ -1,0 +1,13 @@
+keys,ja,en
+WALK_RUN,ダッシュ,Run
+WALK_WALK,歩く,Walk
+WALK_PAUSE,一時停止,Pause
+WALK_RESUME,再開,Resume
+WALK_CHARACTER,キャラ切替,Character
+WALK_VIEW,視点切替,View
+WALK_DRAG,左ドラッグ,Left drag
+WALK_ORBIT,回転,Orbit
+WALK_WHEEL,ホイール,Wheel
+WALK_ZOOM,ズーム,Zoom
+WALK_RESET,リセット,Reset
+WALK_LANGUAGE,English,日本語
