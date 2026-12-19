@@ -60,6 +60,7 @@
 			<param index="0" name="gml_id" type="String" />
 			<description>
 				Get attributes of a CityObject by its GML ID. Returns an empty Dictionary if not found.
+				When present, the dictionary includes the first nonempty direct [code]gml:name[/code] and the address fields [code]xAL:CountryName[/code], [code]xAL:LocalityName[/code], [code]xAL:ThoroughfareName[/code], [code]xAL:ThoroughfareNumber[/code] and [code]xAL:PostalCodeNumber[/code]. Mesh and portable feature attributes use the same keys.
 			</description>
 		</method>
 		<method name="get_city_object_type" qualifiers="const">

@@ -208,6 +208,7 @@ protected:
 
 private:
     std::shared_ptr<const citygml::CityModel> city_model_;
+    HashMap<String, String> feature_names_;
     String gml_path_;
     bool is_loaded_;
     int source_epsg_ = plateau::geometry::CoordinateReferenceFactory::default_epsg;
@@ -248,6 +249,7 @@ private:
     Ref<ImageTexture> load_texture_cached(const String &texture_path) const;
 
     // Phase 1: Helper to convert citygml attributes to Godot Dictionary
+    Dictionary feature_attributes(const citygml::CityObject &object) const;
     static Dictionary convert_attributes(const citygml::AttributesMap &attrs);
     static Variant convert_attribute_value(const citygml::AttributeValue &value);
 };

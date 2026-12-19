@@ -5,6 +5,9 @@
 #include <godot_cpp/core/math_defs.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <citygml/citygmllogger.h>
+#include <citygml/address.h>
+#include <godot_cpp/classes/xml_parser.hpp>
+#include <vector>
 #include <cmath>
 #include <plateau/dataset/gml_file.h>
 #include <plateau/granularity_convert/granularity_converter.h>
@@ -331,6 +334,39 @@ PLATEAUCityModel::PLATEAUCityModel()
 PLATEAUCityModel::~PLATEAUCityModel() {
 }
 
+// libcitygml omits direct gml:name children from its attribute map. Read only
+// direct names, keeping child features and geometry separate from their parent.
+static HashMap<String, String> read_feature_names(const String &path) {
+    HashMap<String, String> names;
+    Ref<XMLParser> xml;
+    xml.instantiate();
+    if (xml->open(path) != OK) return names;
+
+    std::vector<String> ids;
+    String owner, text;
+    const String id_key = "gml:id";
+    while (xml->read() == OK) {
+        const auto type = xml->get_node_type();
+        if (type == XMLParser::NODE_ELEMENT && !xml->is_empty()) {
+            if (!ids.empty() && !ids.back().is_empty() && xml->get_node_name() == "gml:name") {
+                owner = ids.back();
+                text = String();
+            }
+            ids.push_back(xml->get_named_attribute_value_safe(id_key));
+        } else if (type == XMLParser::NODE_ELEMENT_END && !ids.empty()) {
+            if (!owner.is_empty() && xml->get_node_name() == "gml:name") {
+                text = text.strip_edges();
+                if (!text.is_empty() && !names.has(owner)) names.insert(owner, text);
+                owner = String();
+            }
+            ids.pop_back();
+        } else if (!owner.is_empty() && (type == XMLParser::NODE_TEXT || type == XMLParser::NODE_CDATA)) {
+            text += xml->get_node_data();
+        }
+    }
+    return names;
+}
+
 bool PLATEAUCityModel::load(const String &gml_path) {
     if (is_processing()) return false;
     clear_mesh_index();
@@ -372,6 +408,8 @@ bool PLATEAUCityModel::load(const String &gml_path) {
     auto logger = std::make_shared<GodotCityGMLLogger>(citygml_level, silent_mode);
 
     try {
+        // Release the XML input buffer before building the geometry.
+        feature_names_ = read_feature_names(gml_path);
         city_model_ = citygml::load(path, params, logger);
         if (city_model_ == nullptr) {
             UtilityFunctions::printerr("Failed to load CityGML file: ", gml_path);
@@ -626,7 +664,7 @@ Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::
             mesh_data->set_city_object_type(static_cast<int64_t>(city_obj->getType()));
 
             // Set attributes
-            Dictionary attrs = convert_attributes(city_obj->getAttributes());
+            Dictionary attrs = feature_attributes(*city_obj);
             mesh_data->set_attributes(attrs);
         }
     }
@@ -644,9 +682,8 @@ Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::
             if (!obj) continue;
             Dictionary record;
             record["city_object_type"] = static_cast<int64_t>(obj->getType());
-            if (!obj->getAttributes().empty()) {
-                record["attributes"] = convert_attributes(obj->getAttributes());
-            }
+            Dictionary attributes = feature_attributes(*obj);
+            if (!attributes.is_empty()) record["attributes"] = attributes;
             features[key] = record;
         }
         mesh_data->set_features(features);
@@ -1045,6 +1082,24 @@ Ref<StandardMaterial3D> PLATEAUCityModel::create_material(const plateau::polygon
 }
 
 // Phase 1: Attribute conversion helpers
+Dictionary PLATEAUCityModel::feature_attributes(const citygml::CityObject &object) const {
+    Dictionary result = convert_attributes(object.getAttributes());
+    if (const auto *name = feature_names_.getptr(String::utf8(object.getId().c_str()))) {
+        result["gml:name"] = *name;
+    }
+    if (const auto *address = object.address()) {
+        auto add = [&](const char *key, const std::string &value) {
+            if (!value.empty()) result[key] = String::utf8(value.c_str());
+        };
+        add("xAL:CountryName", address->country());
+        add("xAL:LocalityName", address->locality());
+        add("xAL:ThoroughfareName", address->thoroughfareName());
+        add("xAL:ThoroughfareNumber", address->thoroughfareNumber());
+        add("xAL:PostalCodeNumber", address->postalCode());
+    }
+    return result;
+}
+
 Dictionary PLATEAUCityModel::convert_attributes(const citygml::AttributesMap &attrs) {
     Dictionary result;
 
@@ -1098,7 +1153,7 @@ Dictionary PLATEAUCityModel::get_city_object_attributes(const String &gml_id) co
         return Dictionary();
     }
 
-    return convert_attributes(city_obj->getAttributes());
+    return feature_attributes(*city_obj);
 }
 
 int64_t PLATEAUCityModel::get_city_object_type(const String &gml_id) const {
@@ -1191,6 +1246,7 @@ void PLATEAUCityModel::_finish_load(Ref<PLATEAUCityModel>, Ref<PLATEAUCityModel>
         if (job->is_loaded_) {
             clear_mesh_index();
             city_model_ = std::move(job->city_model_);
+            feature_names_ = std::move(job->feature_names_);
             source_epsg_ = job->source_epsg_;
             gml_path_ = job->gml_path_;
             is_loaded_ = true;
