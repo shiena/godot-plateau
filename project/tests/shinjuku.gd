@@ -25,6 +25,7 @@ var features := {}
 var ok := true
 var peak_nodes := 0
 var peak_tiles := 0
+var overview_tiles := 0
 var video := 0
 var max_frame_usec := 0
 
@@ -44,13 +45,26 @@ func _ids(block: Node) -> Dictionary:
 	return result
 
 func _overview_visible() -> bool:
-	for key in city._wanted:
-		if not city._loaded.has(key) or not city._loaded[key].is_visible_in_tree():
-			return false
+	var visible := {}
 	for block in city.get_children():
-		if block.is_visible_in_tree() and not city._wanted.has(str(block.name)):
-			return false
-	return not city._wanted.is_empty()
+		if block.is_visible_in_tree():
+			visible[str(block.name)] = true
+	var count := 0
+	for tile in city.catalog.tiles:
+		if int(tile.zoom_level) == 9:
+			if not visible.has(tile.address):
+				return false
+			count += 1
+	return count > 0 and visible.size() == count
+
+func _settled(usage: Dictionary) -> bool:
+	if usage.retiring != 0 or (city.has_method("is_streaming") and city.is_streaming()):
+		return false
+	if city.has_method("diagnostics"):
+		var d: Dictionary = city.diagnostics()
+		return d.wanted == d.resident.size() and d.failed == 0
+	# Legacy embedded entries predate the public diagnostics API.
+	return city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys())
 
 func _move(target: Vector3, returning := false) -> void:
 	var started := Time.get_ticks_usec()
@@ -85,7 +99,7 @@ func _move(target: Vector3, returning := false) -> void:
 			frames += 1
 			if redrawn < 0 and post_draw >= started and _overview_visible():
 				redrawn = post_draw - started
-			if nodes_gone < 0 and usage.retiring == 0 and city._loaded.size() == city._wanted.size():
+			if nodes_gone < 0 and usage.retiring == 0 and usage.tiles == overview_tiles:
 				nodes_gone = now - started
 			if elapsed > 50000:
 				wait_frames += 1
@@ -98,9 +112,8 @@ func _move(target: Vector3, returning := false) -> void:
 		peak_nodes = maxi(usage.nodes, peak_nodes)
 		video = maxi(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED))
 		ok = ok and peak_tiles <= city.max_tiles and peak_nodes <= city.max_nodes and usage.failed == 0
-		if usage.retiring == 0 and city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys()):
-			if not city.has_method("is_streaming") or not city.is_streaming():
-				break
+		if _settled(usage):
+			break
 	var duration := Time.get_ticks_usec()-started
 	if returning:
 		ok = ok and nodes_gone >= 0 and (redrawn >= 0 or DisplayServer.get_name() == "headless")
@@ -129,8 +142,7 @@ func _move(target: Vector3, returning := false) -> void:
 	if reference.is_empty():
 		reference = ids
 	ok = ok and ids.size() == 106588 and ids == reference and city.usage().retiring == 0
-	ok = ok and city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys())
-	ok = ok and (not city.has_method("is_streaming") or not city.is_streaming())
+	ok = ok and _settled(city.usage())
 	if not ok:
 		print("at ", target, " count=",ids.size(), " usage=",city.usage())
 
@@ -178,6 +190,7 @@ func _run() -> void:
 	print("overview_ms_including_ID_check=", Time.get_ticks_msec()-started, " usage=",city.usage())
 	max_frame_usec = 0
 	var base: Dictionary = city.usage()
+	overview_tiles = base.tiles
 	for i in (maxi(1,int(args[1])) if args.size() > 1 and args[1].is_valid_int() else 10):
 		var lap_start := total_move_usec
 		for point in [station, station + Vector3.RIGHT*1300, station + Vector3(-1100,0,900), station, overview]:

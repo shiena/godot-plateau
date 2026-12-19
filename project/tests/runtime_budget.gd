@@ -40,7 +40,7 @@ func _run() -> void:
 		city.update_position(box.get_center())
 		ok = await _settled(city, 2) and ok
 		for child in city.get_children():
-			ok = ok and city._wanted.has(str(child.name))
+			ok = ok and city.diagnostics().requested.has(str(child.name))
 	var refs := _watch(city)
 	city.clear_tiles()
 	ok = ok and city.usage().tiles == 2

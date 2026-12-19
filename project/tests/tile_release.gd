@@ -126,7 +126,9 @@ func _mixed_release() -> bool:
 	# Close while references are still in flight and more nodes await deletion.
 	city.clear_tiles()
 	await process_frame
+	var snapshot := city.diagnostics()
 	ok = ok and city.usage().nodes == 0 and city.is_streaming()
+	ok = ok and snapshot == city.diagnostics() and snapshot.discard_batches == 0
 	city.free()
 	for ref in refs:
 		ok = ok and not ref.get_ref()

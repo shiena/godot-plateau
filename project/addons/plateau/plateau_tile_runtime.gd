@@ -262,10 +262,16 @@ func clear_tiles() -> void:
 		_release(key)
 	_retire(true)
 
+## Count only live nodes, even between queue_free() and the next step().
 func usage() -> Dictionary:
-	_collect()
-	return {"tiles": _loaded.size() + _retiring.size(), "nodes": _reserved_nodes,
-		"retiring": _retiring.size(), "failed": _failed.size()}
+	var nodes := _reserved_nodes
+	var retiring := _retiring.size()
+	for entry in _retiring.values():
+		if not entry[0].get_ref():
+			nodes -= int(entry[1])
+			retiring -= 1
+	return {"tiles": _loaded.size() + retiring, "nodes": nodes,
+		"retiring": retiring, "failed": _failed.size()}
 
 func is_streaming() -> bool:
 	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
@@ -284,6 +290,7 @@ func diagnostics() -> Dictionary:
 	result["reading"] = _pending.keys()
 	result["waiting"] = _ready_tiles.keys()
 	result["wanted"] = _wanted.size()
+	result["requested"] = _wanted.keys()
 	result["resident"] = _loaded.keys()
 	result["errors"] = _failed.keys()
 	result["retries"] = _retries
