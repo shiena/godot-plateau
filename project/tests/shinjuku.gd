@@ -17,6 +17,7 @@ var moving_frames := PackedInt64Array()
 var worst := {}
 var total_move_usec := 0
 var over_50ms := 0
+var returns := PackedInt64Array()
 
 var city
 var camera := Camera3D.new()
@@ -42,13 +43,26 @@ func _ids(block: Node) -> Dictionary:
 				result[id] = true
 	return result
 
-func _move(target: Vector3) -> void:
+func _overview_visible() -> bool:
+	for key in city._wanted:
+		if not city._loaded.has(key) or not city._loaded[key].is_visible_in_tree():
+			return false
+	for block in city.get_children():
+		if block.is_visible_in_tree() and not city._wanted.has(str(block.name)):
+			return false
+	return not city._wanted.is_empty()
+
+func _move(target: Vector3, returning := false) -> void:
 	var started := Time.get_ticks_usec()
 	camera.position = target
 	city.update_position(target)
 	var previous := started
 	var longest := 0
 	var first_visible := -1
+	var redrawn := -1
+	var nodes_gone := -1
+	var wait_frames := 0
+	var frames := 0
 	var deadline := Time.get_ticks_msec()+120000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -67,6 +81,14 @@ func _move(target: Vector3) -> void:
 					"before_draw_us":draw-clock.finished,"draw_us":end-draw,"tail_us":now-end}
 		previous = now
 		var usage: Dictionary = city.usage()
+		if returning:
+			frames += 1
+			if redrawn < 0 and post_draw >= started and _overview_visible():
+				redrawn = post_draw - started
+			if nodes_gone < 0 and usage.retiring == 0 and city._loaded.size() == city._wanted.size():
+				nodes_gone = now - started
+			if elapsed > 50000:
+				wait_frames += 1
 		if reference.is_empty() and first_visible < 0 and post_draw >= started:
 			for tile in city.get_children():
 				if tile.is_visible_in_tree():
@@ -80,6 +102,12 @@ func _move(target: Vector3) -> void:
 			if not city.has_method("is_streaming") or not city.is_streaming():
 				break
 	var duration := Time.get_ticks_usec()-started
+	if returning:
+		ok = ok and nodes_gone >= 0 and (redrawn >= 0 or DisplayServer.get_name() == "headless")
+		returns.append(duration)
+		print("return_ms=", duration/1000.0, " redraw_ms=", redrawn/1000.0,
+			" nodes_gone_ms=", nodes_gone/1000.0, " frames=",frames,
+			" over_50ms=",wait_frames," longest_us=",longest)
 	if reference.is_empty():
 		# The post-draw signal requires an active renderer.
 		if DisplayServer.get_name() != "headless":
@@ -149,7 +177,7 @@ func _run() -> void:
 	for i in (maxi(1,int(args[1])) if args.size() > 1 and args[1].is_valid_int() else 10):
 		var lap_start := total_move_usec
 		for point in [station, station + Vector3.RIGHT*1300, station + Vector3(-1100,0,900), station, overview]:
-			await _move(point)
+			await _move(point, point == overview)
 			if not ok:
 				break
 		ok = ok and city.usage() == base
@@ -157,6 +185,12 @@ func _run() -> void:
 			" resources=",Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)," cached_tiles=",features.size()," ok=",ok)
 		if not ok:
 			break
+	if not returns.is_empty():
+		var total := 0
+		for duration in returns:
+			total += duration
+		print("returns=", returns.size(), " mean_ms=", total/(1000.0*returns.size()),
+			" max_ms=", Array(returns).max()/1000.0)
 	if not moving_frames.is_empty():
 		moving_frames.sort()
 		print("movement_ms=",total_move_usec/1000.0," frames=",moving_frames.size(),
