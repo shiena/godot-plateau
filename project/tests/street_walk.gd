@@ -147,7 +147,7 @@ func _tour(city: Node) -> bool:
 	var names := []
 	city.distance = city.START
 	city.reset_view()
-	for second in ceili(Loop.LAP / city.SPEED):
+	for second in ceili(Loop.LAP / city.WALK_SPEED):
 		for i in 5:
 			city._process(0.2)
 			if not _face_visible(city):
@@ -238,7 +238,7 @@ func _gait(actor: Node3D) -> bool:
 	var floor_max := -INF
 	var max_height := 0.0
 	for i in 40:
-		actor.stride(i * actor.STRIDE / 40.0, true, 0.025)
+		actor.stride(i / 40.0, true, false, 0.025)
 		await RenderingServer.frame_post_draw
 		var bounds := surface.bake_mesh_from_current_skeleton_pose().get_aabb()
 		max_height = maxf(max_height, bounds.size.y * actor.scale.y)
@@ -248,9 +248,63 @@ func _gait(actor: Node3D) -> bool:
 	print(actor.name, " walk height=", max_height," sole bounds=",floor_min,"/",floor_max)
 	return max_height > 1.55 and max_height < 1.75 and floor_min >= -0.025 and floor_max < 0.025
 
+func _run_cycle(actor: Node3D) -> bool:
+	var lowest := INF
+	var highest := -INF
+	for i in 60:
+		actor.stride(i / 60.0, true, true, 0.01)
+		await RenderingServer.frame_post_draw
+		var mesh: ArrayMesh = actor.body.bake_mesh_from_current_skeleton_pose()
+		var sole: float = mesh.get_aabb().position.y * actor.scale.y + actor.sole_offset
+		lowest = minf(lowest, sole)
+		highest = maxf(highest, sole)
+	print(actor.name, " run sole bounds=", lowest, "/", highest)
+	return absf(lowest) < 0.025 and highest > 0.08 and highest < 0.28
+
+func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
+	_key(city, KEY_R)
+	var start: float = city.distance
+	var space := InputEventKey.new()
+	space.keycode = KEY_SPACE
+	space.pressed = true
+	root.push_input(space)
+	space.echo = true
+	root.push_input(space)
+	space.pressed = false
+	space.echo = false
+	root.push_input(space)
+	city._process(1.0)
+	var ok: bool = city.dashing and city.moving and gobot.player.current_animation == "Run"
+	ok = ok and is_equal_approx(city.distance - start, city.DASH_SPEED)
+	ok = await _run_cycle(gobot) and ok
+	ok = await _switch(city, sophia) and ok
+	ok = ok and city.dashing and sophia.running
+	ok = await _run_cycle(sophia) and ok
+	_key(city, KEY_P)
+	var stopped: float = city.distance
+	city._process(1.0)
+	ok = ok and not sophia.running and city.distance == stopped and city.dashing
+	_key(city, KEY_P)
+	city._process(0.2)
+	ok = ok and sophia.running and city.distance > stopped
+	_key(city, KEY_SPACE)
+	var resumed: float = city.distance
+	city._process(1.0)
+	ok = ok and not city.dashing and not sophia.running and is_equal_approx(city.distance - resumed, city.WALK_SPEED)
+	ok = await _switch(city, gobot) and ok
+	ok = ok and gobot.player.current_animation == "Walk"
+	_key(city, KEY_SPACE)
+	for i in ceili(Loop.LAP / city.DASH_SPEED * 10.0):
+		city._process(0.1)
+		if not _face_visible(city):
+			print("Sprint camera lost face at ", city.distance)
+			return false
+	_key(city, KEY_R)
+	return ok and city.moving and not city.dashing and city.distance == city.START and _face_visible(city)
+
 func _switch(city: Node, expected: Node3D) -> bool:
 	var distance: float = city.distance
-	var walking: bool = city.walking
+	var moving: bool = city.moving
 	var camera: Transform3D = city.camera.global_transform
 	var previous: Node3D = city.actor
 	var event := InputEventKey.new()
@@ -263,7 +317,7 @@ func _switch(city: Node, expected: Node3D) -> bool:
 	var pos: Vector3 = expected.global_position - Vector3.UP * expected.sole_offset
 	return (city.actor == expected and expected.is_visible_in_tree() and not previous.visible
 		and pos.is_equal_approx(city.route(distance)) and expected.rotation.y == previous.rotation.y
-		and city.camera.global_transform == camera and city.walking == walking and city.distance == distance)
+		and city.camera.global_transform == camera and city.moving == moving and city.distance == distance)
 
 func _run() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -284,6 +338,7 @@ func _run() -> void:
 	ok = await _switch(city, sophia) and ok
 	ok = await _gait(sophia) and ok
 	ok = await _switch(city, actor) and ok
+	ok = await _dash(city, actor, sophia) and ok
 	var camera: Camera3D = city.camera
 	for d in [city.START, Loop.LONG - 1, Loop.HALF - Loop.TURN - 1,
 			Loop.HALF + Loop.LONG - 1, Loop.LAP - Loop.TURN - 1]:
@@ -307,7 +362,7 @@ func _run() -> void:
 		shortest = minf(shortest, city.boom)
 		ok = ok and camera.global_transform.is_finite()
 	ok = ok and shortest > 0.0 and shortest < 1.0
-	_key(city, KEY_SPACE)
+	_key(city, KEY_P)
 	var stopped: float = city.distance
 	city._process(0.5)
 	ok = ok and city.distance == stopped
@@ -324,7 +379,7 @@ func _run() -> void:
 	city._process(2.0)
 	ok = ok and _face_visible(city)
 	_key(city, KEY_R)
-	ok = ok and city.walking and city.distance == city.START
+	ok = ok and city.moving and city.distance == city.START
 	ok = ok and actor.player.current_animation == "Walk"
 	city.free()
 	var alternate = load(ENTRY).instantiate()

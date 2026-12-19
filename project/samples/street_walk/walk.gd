@@ -2,7 +2,10 @@ extends Node3D
 
 const Loop = preload("res://samples/street_walk/block_loop.gd")
 const START := Loop.START
-const SPEED := 0.96
+const WALK_SPEED := 0.96
+const DASH_SPEED := 2.88
+const WALK_CYCLE := 0.82
+const DASH_CYCLE := 1.72
 const VIEWS := [2.83, 1.32, 0.0]
 const DEFAULT_ZOOM := 3.95
 const DEFAULT_PITCH := 0.10
@@ -28,7 +31,9 @@ var pitch := DEFAULT_PITCH
 var zoom := DEFAULT_ZOOM
 var following := Vector3.ZERO
 var heading := 0.0
-var walking := true
+var moving := true
+var dashing := false
+var phase := 0.0
 var dragging := false
 var idle := 0.0
 var boom := 1.0
@@ -64,8 +69,11 @@ func reset_view() -> void:
 	$HUD/LandmarkPanel.present($Shinjuku, $Highlight, landmarks.current, 0, true)
 
 func _process(delta: float) -> void:
-	if walking:
-		distance += delta * SPEED
+	if moving:
+		var travel := delta * (DASH_SPEED if dashing else WALK_SPEED)
+		distance += travel
+		# Keep foot phase continuous when the stride length changes.
+		phase = fposmod(phase + travel / (DASH_CYCLE if dashing else WALK_CYCLE), 1.0)
 	idle += delta
 	if not dragging and idle > 2.5:
 		var target: float = VIEWS[camera_mode]
@@ -78,7 +86,7 @@ func _update_actor(pos: Vector3, dt: float) -> void:
 	var forward := (route(distance + 0.12) - route(distance - 0.12)).normalized()
 	actor.position = pos + Vector3.UP * actor.sole_offset
 	actor.rotation.y = atan2(forward.x, forward.z)
-	actor.stride(distance, walking, dt)
+	actor.stride(phase, moving, dashing, dt)
 
 func _update_view(dt: float) -> void:
 	var pos := route(distance)
@@ -117,7 +125,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				character = Character.SOPHIA if character == Character.GOBOT else Character.GOBOT
 				get_viewport().set_input_as_handled()
 			KEY_SPACE:
-				walking = not walking
+				dashing = not dashing
+				get_viewport().set_input_as_handled()
+			KEY_P:
+				moving = not moving
 			KEY_C:
 				idle = 3.0
 				camera_mode = (camera_mode + 1) % VIEWS.size()
@@ -127,5 +138,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				orbit = VIEWS[0]
 				pitch = DEFAULT_PITCH
 				zoom = DEFAULT_ZOOM
-				walking = true
+				moving = true
+				dashing = false
+				phase = 0.0
 				reset_view()

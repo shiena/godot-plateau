@@ -1,8 +1,9 @@
 extends Node3D
 
-## Drive the rig from travelled metres so planted feet keep their world position.
+const Contact = preload("foot_contact.gd")
 const HEIGHT := 1.65
 const STRIDE := 0.82
+@onready var player: AnimationPlayer = $AnimationPlayer
 @onready var skeleton: Skeleton3D = $rig/Skeleton3D
 @onready var body: MeshInstance3D = $rig/Skeleton3D/Sophia
 var pose := {}
@@ -11,9 +12,12 @@ var root_index: int
 var hips: Vector3
 var sole_offset: float
 var weight := 1.0
+var feet := {}
+var running := false
 
 func _ready() -> void:
-	var player: AnimationPlayer = $AnimationPlayer
+	feet = Contact.cache(body, skeleton, [&"DEF-foot.L", &"DEF-foot.R", &"DEF-toe.L", &"DEF-toe.R"])
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	player.play("Idle")
 	player.advance(0.0)
 	player.pause()
@@ -59,9 +63,31 @@ func _leg(side: String, phase: float) -> void:
 	_turn(shin, Basis(Quaternion((c - b).normalized(), (target - knee).normalized())))
 	_turn(foot, Basis(Vector3.RIGHT, 0.29 * lift * (1.0 - swing) * weight))
 
-func stride(metres: float, moving: bool, dt: float) -> void:
+func _run(phase: float) -> void:
+	if not running:
+		player.play("Run")
+		player.advance(0.0)
+		player.pause()
+		running = true
+	player.seek(phase * player.current_animation_length, true)
+	# Leave the flight phase intact and lift the rig only on penetrations.
+	var bottom := -sole_offset / scale.y
+	for bone in feet:
+		bottom = minf(bottom, Contact.lowest(skeleton, bone, feet[bone]))
+	var correction := -sole_offset / scale.y - bottom
+	if correction > 0:
+		skeleton.set_bone_pose_position(root_index, skeleton.get_bone_pose_position(root_index) + Vector3.UP * correction)
+
+func stride(t: float, moving: bool, dashing: bool, dt: float) -> void:
+	if moving and dashing:
+		_run(t)
+		return
+	if running:
+		player.play("Idle")
+		player.advance(0.0)
+		player.pause()
+		running = false
 	weight = move_toward(weight, 1.0 if moving else 0.0, dt * 5.5)
-	var t := fposmod(metres / STRIDE, 1.0)
 	var cycle := t * TAU
 	var sway := sin(cycle) * weight
 	var swing := cos(cycle) * weight

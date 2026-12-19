@@ -8,7 +8,7 @@ The demo includes GDQuest’s [Gobot](https://github.com/gdquest-demos/godot-4-3
 - [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 - [Original license notice](GDQuest-LICENSE)
 
-The demo includes the original `gobot.glb` and `sophia.glb` files with embedded textures, plus Gobot’s open and closed eye textures. Godot scales both characters at runtime. The demo adjusts foot contact in Gobot’s walk cycle and animates Sophia procedurally. The models, textures, and adapted character animations are for noncommercial use under CC BY-NC-SA 4.0. Keep the attribution and license when sharing them.
+The demo includes the original `gobot.glb` and `sophia.glb` files with embedded textures, plus Gobot’s open and closed eye textures. Godot scales both characters at runtime. The demo adjusts foot contact in Gobot’s walk cycle and animates Sophia’s walk procedurally. Both characters use their built-in run animations with foot contact adjustments. The models, textures, and adapted character animations are for noncommercial use under CC BY-NC-SA 4.0. Keep the attribution and license when sharing them.
 
 ## City geometry
 
