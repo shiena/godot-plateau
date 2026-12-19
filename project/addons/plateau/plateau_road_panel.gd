@@ -1,0 +1,224 @@
+@tool
+extends VBoxContainer
+
+const Layer = preload("plateau_road_layer.gd")
+const Source = preload("plateau_road_source.gd")
+
+var plugin: EditorPlugin
+var layer: Layer
+var zone := SpinBox.new()
+var files := FileDialog.new()
+var search := LineEdit.new()
+var results := ItemList.new()
+var summary := Label.new()
+var details := Label.new()
+var ids := LineEdit.new()
+var status := Label.new()
+var inspector := VBoxContainer.new()
+
+func setup(editor: EditorPlugin) -> void:
+	plugin = editor
+	name = "PlateauRoadEditor"
+	add_to_group("plateau_road_editor")
+	var toolbar := HBoxContainer.new()
+	add_child(toolbar)
+	_button(toolbar, "FromSelection", "From selection", _from_selection).tooltip_text = "Create a layer from selected LOD1 road meshes"
+	_button(toolbar, "FromFiles", "Open CityGML…", _choose_files)
+	_label(toolbar, "Zone")
+	zone.min_value = 1
+	zone.max_value = 19
+	zone.value = 9
+	zone.tooltip_text = "Japan Plane Rectangular CS zone for new files"
+	toolbar.add_child(zone)
+	toolbar.add_child(VSeparator.new())
+	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	toolbar.add_child(summary)
+
+	var body := HSplitContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.custom_minimum_size.y = 155 * EditorInterface.get_editor_scale()
+	add_child(body)
+	var browser := VBoxContainer.new()
+	browser.custom_minimum_size.x = 240 * EditorInterface.get_editor_scale()
+	body.add_child(browser)
+	search.placeholder_text = "Search by ID or GML ID"
+	search.clear_button_enabled = true
+	search.text_changed.connect(_refresh_list)
+	browser.add_child(search)
+	results.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	results.item_selected.connect(func(index): choose(results.get_item_metadata(index)))
+	browser.add_child(results)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(inspector)
+	details.add_theme_font_size_override("font_size", roundi(15 * EditorInterface.get_editor_scale()))
+	inspector.add_child(details)
+	ids.editable = false
+	ids.placeholder_text = "No source ID"
+	inspector.add_child(ids)
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	add_child(status)
+	files.title = "Open LOD1 road files"
+	files.access = FileDialog.ACCESS_FILESYSTEM
+	files.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+	files.filters = PackedStringArray(["*.gml ; CityGML"])
+	files.files_selected.connect(_from_files)
+	add_child(files)
+	EditorInterface.get_selection().selection_changed.connect(_sync_selection)
+	plugin.scene_changed.connect(_scene_changed)
+	visibility_changed.connect(_visibility_changed)
+	_sync_selection()
+
+func _button(parent: Control, key: String, title: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.name = key
+	button.text = title
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+func _label(parent: Control, title: String) -> Label:
+	var label := Label.new()
+	label.text = title
+	parent.add_child(label)
+	return label
+
+func _scene_changed(_scene: Node) -> void:
+	_sync_selection()
+
+func _sync_selection() -> void:
+	var selected := EditorInterface.get_selection().get_selected_nodes()
+	var target: Layer
+	if selected.size() == 1 and selected[0] is Layer:
+		target = selected[0]
+		if target.get_parent() != EditorInterface.get_edited_scene_root():
+			target = null
+	if is_instance_valid(layer) and layer != target:
+		layer.select_item(0)
+		layer.network_changed.disconnect(_refresh)
+		layer.tree_exiting.disconnect(_detach)
+	if target != layer:
+		layer = target
+		if layer:
+			layer.network_changed.connect(_refresh)
+			layer.tree_exiting.connect(_detach)
+		search.clear()
+	_refresh()
+
+func _detach() -> void:
+	if is_instance_valid(layer):
+		layer.network_changed.disconnect(_refresh)
+		layer.tree_exiting.disconnect(_detach)
+		layer.select_item(0)
+	layer = null
+	_refresh()
+
+func _visibility_changed() -> void:
+	if layer:
+		if is_visible_in_tree():
+			_refresh()
+		else:
+			layer.select_item(0)
+
+func _exit_tree() -> void:
+	if is_instance_valid(layer):
+		layer.select_item(0)
+
+func _refresh() -> void:
+	search.editable = layer != null
+	if not layer or not layer.model:
+		summary.text = "No active road layer"
+		notice("Select an existing road layer or create one in a 3D scene.")
+	else:
+		summary.text = "%s   ·   %d roads   ·   %d junctions" % [layer.name, layer.model.get_road_count(), layer.model.get_intersection_count()]
+		notice("Select a road or junction. Save the scene to keep your edits.")
+	summary.tooltip_text = summary.text
+	_refresh_list(search.text)
+	choose(layer.selected_id if layer else 0)
+
+func _refresh_list(query: String) -> void:
+	results.clear()
+	if not layer:
+		return
+	var term := query.strip_edges()
+	for id in layer.items:
+		var item: PLATEAURnRoadBase = layer.items[id]
+		var sources := ", ".join(item.get_gml_ids())
+		var title := "%s %d  %s" % ["Road" if item.is_road() else "Junction", id, sources]
+		if not term.is_empty() and not title.containsn(term):
+			continue
+		var index := results.add_item(title)
+		results.set_item_metadata(index, id)
+		results.set_item_tooltip(index, title)
+		if layer.selected_id == id:
+			results.select(index)
+
+func choose(id: int) -> void:
+	if layer:
+		layer.select_item(id)
+	var item: PLATEAURnRoadBase = layer.items.get(id) if layer else null
+	ids.visible = item != null
+	ids.text = ", ".join(item.get_gml_ids()) if item else ""
+	ids.tooltip_text = ids.text
+	results.deselect_all()
+	if not item:
+		details.text = "Select a road or junction"
+		return
+	for i in results.item_count:
+		if results.get_item_metadata(i) == id:
+			results.select(i)
+			results.ensure_current_is_visible()
+			break
+	if item is PLATEAURnRoad:
+		details.text = "Road %d   ·   %d lanes   ·   %d sidewalks" % [id, item.get_main_lane_count(), item.get_sidewalks().size()]
+	else:
+		details.text = "Junction %d   ·   %d tracks" % [id, item.get_tracks().size()]
+
+func notice(message: String, warning := false) -> void:
+	status.text = message
+	status.tooltip_text = message
+	status.modulate = Color(1.0, 0.75, 0.38) if warning else Color.WHITE
+
+func _root() -> Node3D:
+	var root := EditorInterface.get_edited_scene_root() as Node3D
+	if not root or root is Layer:
+		notice("Open a scene with a Node3D root first.", true)
+		return null
+	return root
+
+func _choose_files() -> void:
+	if _root():
+		files.popup_centered_ratio(0.65)
+
+func _from_files(paths: PackedStringArray) -> void:
+	var root := _root()
+	if root:
+		create_layer(root, Source.from_files(paths, int(zone.value)))
+
+func _from_selection() -> void:
+	var root := _root()
+	if root:
+		create_layer(root, Source.from_selection(EditorInterface.get_selection().get_selected_nodes(), root))
+
+func create_layer(root: Node3D, network: PLATEAURnModel) -> void:
+	if not network or not network.get_road_count():
+		notice("No LOD1 roads found. Select an imported road subtree or open a tran GML file.", true)
+		return
+	var target := Layer.new()
+	target.name = "RoadNetwork"
+	target.network_data = var_to_bytes(network.serialize())
+	var history := plugin.get_undo_redo()
+	history.create_action("Create PLATEAU road layer", UndoRedo.MERGE_DISABLE, root)
+	history.add_do_method(root, "add_child", target, true)
+	history.add_do_property(target, "owner", root)
+	history.add_do_reference(target)
+	history.add_undo_method(root, "remove_child", target)
+	history.commit_action()
+	var selection := EditorInterface.get_selection()
+	selection.clear()
+	selection.add_node(target)
+	_sync_selection()

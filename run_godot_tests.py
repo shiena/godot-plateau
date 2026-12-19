@@ -56,6 +56,29 @@ def run(engine, project, env, name, marker, *args):
     print(f"PASS {name}", flush=True)
 
 
+def run_editor(engine, project, env):
+    # Run the real plugin with a second plugin driving its controls in an isolated scene.
+    probe = project / "addons/road_probe"
+    probe.mkdir()
+    shutil.copy2(project / "tests/road_editor.gd", probe / "probe.gd")
+    (probe / "plugin.cfg").write_text(
+        '[plugin]\nname="Road probe"\ndescription="Test"\nauthor="PLATEAU"\nversion="1"\nscript="probe.gd"\n',
+        encoding="utf-8")
+    (project / "road_test.tscn").write_text(
+        '[gd_scene format=3]\n\n[node name="RoadTest" type="Node3D"]\n', encoding="utf-8")
+    (project / "project.godot").write_text(
+        'config_version=5\n[editor_plugins]\nenabled=PackedStringArray("res://addons/plateau/plugin.cfg", '
+        '"res://addons/road_probe/plugin.cfg")\n', encoding="utf-8")
+    result = subprocess.run([engine, "--headless", "--editor", "--path", project,
+                             "--quit-after", "1200", "res://road_test.tscn"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                            timeout=180, encoding="utf-8", errors="replace")
+    if result.returncode or "road editor ok=true" not in result.stdout or "ERROR:" in result.stdout:
+        print(result.stdout, flush=True)
+        raise SystemExit("road_editor failed")
+    print("PASS road_editor", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("godot", help="Path to the Godot console executable")
@@ -81,7 +104,8 @@ def main():
         env = dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp, HOME=temp)
         for test in TESTS:
             run(args.godot, project, env, *test)
-    print(f"{len(TESTS)} regression tests passed")
+        run_editor(args.godot, project, env)
+    print(f"{len(TESTS) + 1} regression tests passed")
 
 
 if __name__ == "__main__":

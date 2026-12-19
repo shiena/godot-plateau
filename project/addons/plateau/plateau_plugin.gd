@@ -5,6 +5,8 @@ extends EditorPlugin
 ## Provides GUI for importing CityGML data from PLATEAU into Godot.
 
 const PLUGIN_NAME := "PLATEAU SDK"
+const RoadPanel = preload("plateau_road_panel.gd")
+var road_panel: RoadPanel
 const CONVERTER_DIALOG_SCRIPT := preload("res://addons/plateau/plateau_converter_dialog.gd")
 
 var dock_panel: Control
@@ -15,6 +17,10 @@ func _enter_tree() -> void:
 	# Create the dock panel
 	dock_panel = _create_dock_panel()
 	add_control_to_dock(EditorPlugin.DOCK_SLOT_RIGHT_UL, dock_panel)
+	road_panel = RoadPanel.new()
+	road_panel.setup(self)
+	add_control_to_bottom_panel(road_panel, "PLATEAU Roads")
+	add_tool_menu_item("PLATEAU: Edit Roads", _open_roads)
 
 	# Create file dialog for GML selection
 	file_dialog = FileDialog.new()
@@ -36,6 +42,9 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	# Clean up
 	remove_tool_menu_item("PLATEAU Converter...")
+	remove_tool_menu_item("PLATEAU: Edit Roads")
+	remove_control_from_bottom_panel(road_panel)
+	road_panel.queue_free()
 	remove_tool_menu_item("PLATEAU: Update Open Tile Runtime")
 	remove_tool_menu_item("PLATEAU: Rebuild Open Tile")
 	remove_tool_menu_item("PLATEAU: Project LOD2 onto Open Overview")
@@ -51,6 +60,9 @@ func _exit_tree() -> void:
 		converter_dialog.queue_free()
 
 	print("[PLATEAU] Plugin disabled")
+
+func _open_roads() -> void:
+	make_bottom_panel_item_visible(road_panel)
 
 func _project_overview() -> void:
 	var root := EditorInterface.get_edited_scene_root()
@@ -169,6 +181,11 @@ func _create_dock_panel() -> Control:
 	georef_btn.text = "Edit GeoReference"
 	georef_btn.pressed.connect(_on_edit_georef_pressed)
 	vbox.add_child(georef_btn)
+
+	var roads := Button.new()
+	roads.text = "Edit Roads"
+	roads.pressed.connect(_open_roads)
+	vbox.add_child(roads)
 
 	return panel
 
