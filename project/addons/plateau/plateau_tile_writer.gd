@@ -367,8 +367,9 @@ static func _reduce_images(root: Node, divisor: int) -> void:
 					mat.albedo_texture = ImageTexture.create_from_image(image)
 
 static func _save_verified(root: Node, path: String) -> Error:
-	var expected := _signature(root)
-	var err := Portable.save_scene(root, path)
+	var expected := _signature(root, true)
+	# Compressed binary scenes avoid the cost of many small reads for nested attributes.
+	var err := Portable.save_scene(root, path, ResourceSaver.FLAG_COMPRESS)
 	root.free()
 	if err != OK:
 		return err
@@ -376,14 +377,18 @@ static func _save_verified(root: Node, path: String) -> Error:
 	if not saved:
 		return ERR_FILE_CORRUPT
 	var restored := saved.instantiate()
-	var matches := _signature(restored) == expected
+	var matches := _signature(restored, true) == expected
 	restored.free()
 	if not matches:
 		return ERR_FILE_CORRUPT
 	return OK
 
-static func _signature(root: Node) -> Array:
+static func _signature(root: Node, check_metadata := false) -> Array:
 	var result := []
 	for node in Portable._walk(root):
-		result.append([node.name, node.get_child_count(), node.get_meta("gml_id", ""), node.get_class()])
+		var record := [node.name, node.get_child_count(), node.get_meta("gml_id", ""), node.get_class()]
+		if check_metadata and node is MeshInstance3D:
+			for key in [&"city_objects", &"plateau_features", &"attributes", &"city_object_type"]:
+				record.append(node.get_meta(key) if node.has_meta(key) else null)
+		result.append(record)
 	return result

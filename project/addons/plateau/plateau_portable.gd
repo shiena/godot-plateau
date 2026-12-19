@@ -84,7 +84,7 @@ const MASK_ALL := (1 << 42) - 1
 ## subtree to root so every node is serialized. Textures created at import time
 ## have no resource path, so they are embedded into the saved file automatically.
 ## Binary .scn is recommended for large city scenes.
-static func save_scene(root: Node, path: String) -> Error:
+static func save_scene(root: Node, path: String, flags := 0) -> Error:
 	if root == null:
 		return ERR_INVALID_PARAMETER
 	_set_owner_recursive(root, root)
@@ -92,7 +92,7 @@ static func save_scene(root: Node, path: String) -> Error:
 	var err := packed.pack(root)
 	if err != OK:
 		return err
-	return ResourceSaver.save(packed, path)
+	return ResourceSaver.save(packed, path, flags)
 
 
 ## True if root was created by PLATEAUImporter.import_to_portable_scene()

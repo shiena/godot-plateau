@@ -36,6 +36,9 @@ func _init() -> void:
 	var store := PLATEAUDynamicTileMetaStore.from_json(JSON.parse_string(FileAccess.get_file_as_string(json_path)))
 	ok = ok and store.get_tile_count() == catalog.tiles.size()
 	for tile in catalog.tiles:
+		var file := FileAccess.open(city.tile_path(tile), FileAccess.READ)
+		ok = ok and file != null and file.get_buffer(4).get_string_from_ascii() == "RSCC"
+		file.close()
 		var block: Node3D = city.instantiate_tile(tile)
 		if not block:
 			ok = false

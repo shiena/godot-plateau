@@ -27,7 +27,7 @@ func _run() -> void:
 		options.max_lod = lod
 		var node := importer.import_to_portable_scene(model.extract_meshes(options), "City", geo, options, path)
 		var dest := "user://merged-%d.scn" % OS.get_process_id()
-		if Portable.save_scene(node, dest) != OK:
+		if Portable.save_scene(node, dest, ResourceSaver.FLAG_COMPRESS) != OK:
 			quit(1)
 			return
 		node.free()
