@@ -30,6 +30,7 @@ TESTS = [
     ("runtime_budget", "ok=true"),
     ("write_tiles", "ok=true", ROADS, "res://district/city.tscn", "200", "levels"),
     ("tile_levels", "levels ok=true"),
+    ("tile_optimizer", "optimized tiles ok=true"),
     ("edit_tile", "rebuild twice ok=true"),
     ("import_scene", "CHECK import_scene ok=true", BUILDINGS),
     ("scene_hierarchy", "CHECK scene_hierarchy ok=true", BUILDINGS),

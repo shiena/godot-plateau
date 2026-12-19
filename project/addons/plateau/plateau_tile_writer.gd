@@ -94,7 +94,7 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 		root.set_meta("plateau_zone_id", _geo.zone_id)
 		var pending := _folder.path_join("entry.tscn")
 		err = Portable.save_scene(root, pending)
-		if err == OK and _check_entry(pending):
+		if err == OK and _check_entry(pending, _catalog):
 			err = DirAccess.rename_absolute(pending, entry)
 		elif err == OK:
 			err = ERR_FILE_CORRUPT
@@ -132,12 +132,14 @@ static func refresh_runtime(root: Node3D) -> Error:
 	root.set_process(true)
 	return OK
 
-func _check_entry(path: String) -> bool:
+static func _check_entry(path: String, catalog: Dictionary) -> bool:
 	var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 	if not packed:
 		return false
 	var root := packed.instantiate()
-	var valid: bool = root.get_child_count() == 0 and root.get("catalog") != null and root.catalog.tiles.size() == _catalog.tiles.size()
+	if not root:
+		return false
+	var valid: bool = root.get_child_count() == 0 and root.get("catalog") != null and root.catalog.tiles.size() == catalog.tiles.size()
 	root.free()
 	return valid
 
@@ -377,6 +379,8 @@ static func _save_verified(root: Node, path: String) -> Error:
 	if not saved:
 		return ERR_FILE_CORRUPT
 	var restored := saved.instantiate()
+	if not restored:
+		return ERR_FILE_CORRUPT
 	var matches := _signature(restored, true) == expected
 	restored.free()
 	if not matches:
