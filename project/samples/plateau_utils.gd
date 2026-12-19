@@ -381,6 +381,9 @@ static func import_to_city_model(
 
 	# Create importer and import to scene
 	var importer := PLATEAUImporter.new()
+	if parent is PLATEAUImporter:
+		importer.generate_collision = parent.generate_collision
+		importer.show_only_max_lod = parent.show_only_max_lod
 	var city_model_root: PLATEAUInstancedCityModel = importer.import_to_scene(
 		typed_mesh_data,
 		root_name,
@@ -389,6 +392,7 @@ static func import_to_city_model(
 		gml_path
 	)
 
+	importer.free()
 	if city_model_root == null:
 		return {
 			"city_model_root": null,
@@ -428,6 +432,6 @@ static func create_geo_reference(city_model: PLATEAUCityModel, zone_id: int) -> 
 	var geo_ref := PLATEAUGeoReference.new()
 	geo_ref.zone_id = zone_id
 	if city_model != null and city_model.is_loaded():
-		var center := city_model.get_center_point(zone_id)
+		var center := city_model.get_projected_center(zone_id)
 		geo_ref.reference_point = center
 	return geo_ref

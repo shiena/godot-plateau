@@ -1,0 +1,54 @@
+keys,ja,en
+Building_usage/401,業務施設,Office
+Building_usage/402,商業施設,Commercial facility
+Building_usage/403,宿泊施設,Accommodation
+Building_usage/404,商業系複合施設,Mixed-use commercial building
+Building_usage/411,住宅,House
+Building_usage/412,共同住宅,Apartment building
+Building_usage/413,店舗等併用住宅,House with a shop or business
+Building_usage/414,店舗等併用共同住宅,Apartments with shops or businesses
+Building_usage/415,作業所併用住宅,House with a workshop
+Building_usage/421,官公庁施設,Government office
+Building_usage/422,文教厚生施設,"Education, culture or welfare facility"
+Building_usage/431,運輸倉庫施設,Transport or storage facility
+Building_usage/441,工場,Factory
+Building_usage/451,農林漁業用施設,"Agriculture, forestry or fishery facility"
+Building_usage/452,供給処理施設,Utilities or waste treatment facility
+Building_usage/453,防衛施設,Defense facility
+Building_usage/454,その他,Other
+Building_usage/461,不明,Unknown
+Building_class/3001,普通建物,Ordinary building
+Building_class/3002,堅ろう建物,Robust building
+Building_class/3003,普通無壁舎,Ordinary open-sided structure
+Building_class/3004,堅ろう無壁舎,Robust open-sided structure
+Building_class/3000,分類しない建物,Unclassified building
+Building_class/9999,不明,Unknown
+TransportationComplex_class/1020,徒歩道等,Footpath or similar route
+TransportationComplex_class/1040,道路,Road
+TransportationComplex_class/1060,鉄道,Railway
+TransportationComplex_class/1070,水路,Waterway
+TransportationComplex_class/1080,地下鉄,Subway
+TransportationComplex_class/1090,その他,Other
+Road_function/1,高速自動車国道,National expressway
+Road_function/2,一般国道,National highway
+Road_function/3,都道府県道,Prefectural road
+Road_function/4,市町村道,Municipal road
+Road_function/10,建築基準法第42条1項2号道路,"Building Standards Act, Article 42(1)(ii) road"
+Road_function/11,建築基準法第42条1項3号道路,"Building Standards Act, Article 42(1)(iii) road"
+Road_function/12,建築基準法第42条1項4号道路,"Building Standards Act, Article 42(1)(iv) road"
+Road_function/13,建築基準法第42条1項5号道路,"Building Standards Act, Article 42(1)(v) road"
+Road_function/14,建築基準法第42条2項道路,"Building Standards Act, Article 42(2) road"
+Road_function/15,建築基準法第43条２項ただし書きの適用を受けたことがある道,Road previously covered by the Article 43(2) proviso
+Road_function/9000,未調査,Not surveyed
+Road_function/9010,対象外,Not applicable
+Road_function/9020,不明,Unknown
+Road_function/5,都市高速道路,Urban expressway
+Road_usage/1,緊急輸送道路（第一次緊急輸送道路）,Primary emergency transport route
+Road_usage/2,緊急輸送道路（第二次緊急輸送道路）,Secondary emergency transport route
+Road_usage/3,緊急輸送道路（第三次緊急輸送道路）,Tertiary emergency transport route
+Road_usage/4,緊急輸送道路（未指定）,Emergency transport route (unassigned)
+Road_usage/5,避難路／避難道路,Evacuation route
+Road_usage/9,不明,Unknown
+BUILDING_HEIGHT,高さ %s m,Height %s m
+BUILDING_FLOORS,地上%d階,%d floors
+BUILDING_ONE_FLOOR,地上1階,1 floor

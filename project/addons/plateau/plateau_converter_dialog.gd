@@ -55,9 +55,9 @@ const ZONE_ORIGINS := {
 
 # Mesh granularity options
 const GRANULARITY_OPTIONS := {
-	0: "Per City Model Area",
-	1: "Per Primary Feature",
-	2: "Per Atomic Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_ATOMIC: "Per Atomic Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_PRIMARY: "Per Primary Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_AREA: "Per City Model Area",
 }
 
 # Coordinate system options (matches PLATEAUMeshExtractOptions)
@@ -78,12 +78,13 @@ const FORMAT_OPTIONS := {
 	0: "glTF (.gltf)",
 	1: "GLB (.glb)",
 	2: "OBJ (.obj)",
+	3: "FBX (.fbx)",
 }
 
 # Texture packing resolution options
 const TEXTURE_RESOLUTION_OPTIONS := [512, 1024, 2048, 4096, 8192]
 
-# Package flags
+# Package flags (bit positions match libplateau's PredefinedCityModelPackage)
 const PACKAGE_BUILDING := 1 << 0
 const PACKAGE_ROAD := 1 << 1
 const PACKAGE_URBAN_PLANNING := 1 << 2
@@ -91,16 +92,21 @@ const PACKAGE_LAND_USE := 1 << 3
 const PACKAGE_CITY_FURNITURE := 1 << 4
 const PACKAGE_VEGETATION := 1 << 5
 const PACKAGE_RELIEF := 1 << 6
-const PACKAGE_FLOOD := 1 << 7
-const PACKAGE_TSUNAMI := 1 << 8
-const PACKAGE_RAILWAY := 1 << 12
-const PACKAGE_WATERWAY := 1 << 13
-const PACKAGE_WATER_BODY := 1 << 14
-const PACKAGE_BRIDGE := 1 << 15
-const PACKAGE_TUNNEL := 1 << 18
-const PACKAGE_GENERIC := 1 << 23
-const PACKAGE_UNKNOWN := 1 << 24
-const PACKAGE_ALL := 0x1FFFFFF
+const PACKAGE_DISASTER_RISK := 1 << 7
+const PACKAGE_RAILWAY := 1 << 8
+const PACKAGE_WATERWAY := 1 << 9
+const PACKAGE_WATER_BODY := 1 << 10
+const PACKAGE_BRIDGE := 1 << 11
+const PACKAGE_TRACK := 1 << 12
+const PACKAGE_SQUARE := 1 << 13
+const PACKAGE_TUNNEL := 1 << 14
+const PACKAGE_UNDERGROUND_FACILITY := 1 << 15
+const PACKAGE_UNDERGROUND_BUILDING := 1 << 16
+const PACKAGE_AREA := 1 << 17
+const PACKAGE_OTHER_CONSTRUCTION := 1 << 18
+const PACKAGE_GENERIC := 1 << 19
+const PACKAGE_UNKNOWN := 1 << 31
+const PACKAGE_ALL := 0x000FFFFF | (1 << 31)
 
 const PACKAGE_OPTIONS := [
 	["Building (建物)", PACKAGE_BUILDING],
@@ -111,7 +117,7 @@ const PACKAGE_OPTIONS := [
 	["City Furniture (都市設備)", PACKAGE_CITY_FURNITURE],
 	["Bridge (橋)", PACKAGE_BRIDGE],
 	["Water Body (水域)", PACKAGE_WATER_BODY],
-	["Other (その他)", PACKAGE_URBAN_PLANNING | PACKAGE_FLOOD | PACKAGE_TSUNAMI | PACKAGE_RAILWAY | PACKAGE_WATERWAY | PACKAGE_TUNNEL | PACKAGE_GENERIC | PACKAGE_UNKNOWN],
+	["Other (その他)", PACKAGE_URBAN_PLANNING | PACKAGE_DISASTER_RISK | PACKAGE_RAILWAY | PACKAGE_WATERWAY | PACKAGE_TUNNEL | PACKAGE_GENERIC | PACKAGE_UNKNOWN],
 ]
 
 # Prefecture code to Zone ID mapping
@@ -266,6 +272,19 @@ static func create_dialog() -> AcceptDialog:
 	input_info_label.text = ""
 	input_info_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	input_section.add_child(input_info_label)
+	var server_button := CheckBox.new()
+	server_button.text = "Download from PLATEAU server"
+	input_section.add_child(server_button)
+	var server := preload("plateau_server.gd").new()
+	server.setup()
+	server.hide()
+	input_section.add_child(server)
+	server_button.toggled.connect(server.set_visible)
+	server.ready_folder.connect(func(folder):
+		source_radio_dataset.button_pressed = true
+		input_path.text = folder
+		_update_dataset_info(dialog, folder))
+
 
 	# === Package Filter Section (for dataset mode) ===
 	var filter_section = _create_section("Package Filter", options_vbox)
@@ -283,6 +302,40 @@ static func create_dialog() -> AcceptDialog:
 		check.set_meta("package_flag", pkg_info[1])
 		check.toggled.connect(func(_pressed): _on_package_filter_changed(dialog))
 		filter_container.add_child(check)
+	var overrides := HFlowContainer.new()
+	overrides.name = "PackageOptions"
+	filter_section.add_child(overrides)
+	var code := LineEdit.new()
+	code.placeholder_text = "bldg, tran…"
+	code.custom_minimum_size.x = 112
+	overrides.add_child(code)
+	var low := SpinBox.new()
+	var high := SpinBox.new()
+	for field in [low,high]:
+		field.max_value = 4
+		field.prefix = "LOD"
+		overrides.add_child(field)
+	high.value = 3
+	var texture := CheckBox.new()
+	texture.text = "Textures"
+	overrides.add_child(texture)
+	var apply := Button.new()
+	apply.text = "Set package"
+	overrides.add_child(apply)
+	var rules := Label.new()
+	filter_section.add_child(rules)
+	dialog.set_meta("package_options", {})
+	apply.pressed.connect(func():
+		var key := code.text.strip_edges().to_lower()
+		var table: Dictionary = dialog.get_meta("package_options")
+		if key.is_empty():
+			table.clear()
+		elif key.is_valid_identifier() and low.value <= high.value:
+			table[key] = [int(low.value), int(high.value), texture.button_pressed]
+		rules.text = str(table) if not table.is_empty() else ""
+	)
+	apply.tooltip_text = "Use the package abbreviation from the GML filename. Leave it empty to reset all rules."
+
 
 	# === Mesh Code Filter Section (for dataset mode) ===
 	var mesh_filter_section = _create_section("Mesh Code Filter (地域)", options_vbox)
@@ -320,19 +373,21 @@ static func create_dialog() -> AcceptDialog:
 	mesh_grid.name = "MeshCodeGrid"
 	mesh_grid.columns = 4
 	mesh_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var area := preload("plateau_area_map.gd").new()
+	area.setup(mesh_filter_section, mesh_grid)
 	mesh_scroll.add_child(mesh_grid)
 
 	# Connect mesh code buttons
 	mesh_select_all_btn.pressed.connect(func():
 		for child in mesh_grid.get_children():
-			if child is CheckBox:
+			if child is CheckBox and child.visible:
 				child.button_pressed = true
 		_update_mesh_info_label(dialog)
 	)
 
 	mesh_deselect_all_btn.pressed.connect(func():
 		for child in mesh_grid.get_children():
-			if child is CheckBox:
+			if child is CheckBox and child.visible:
 				child.button_pressed = false
 		_update_mesh_info_label(dialog)
 	)
@@ -529,6 +584,7 @@ static func create_dialog() -> AcceptDialog:
 	format_dropdown.add_item(FORMAT_OPTIONS[1], 1)  # GLB
 	format_dropdown.add_item(FORMAT_OPTIONS[0], 0)  # glTF
 	format_dropdown.add_item(FORMAT_OPTIONS[2], 2)  # OBJ
+	format_dropdown.add_item(FORMAT_OPTIONS[3], 3)
 	format_dropdown.select(0)  # Default: GLB (first item)
 	format_hbox.add_child(format_dropdown)
 
@@ -564,6 +620,32 @@ static func create_dialog() -> AcceptDialog:
 	import_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
 	import_desc.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	import_section.add_child(import_desc)
+
+	var tiled := CheckBox.new()
+	tiled.name = "TileOutput"
+	tiled.text = "区画ごとに保存（大規模地域向け）"
+	import_section.add_child(tiled)
+	var tile_options := HBoxContainer.new()
+	tile_options.visible = false
+	tiled.toggled.connect(tile_options.set_visible)
+	import_section.add_child(tile_options)
+	var budget_label := Label.new()
+	budget_label.text = "区画あたりの地物ノード数"
+	tile_options.add_child(budget_label)
+	var budget := SpinBox.new()
+	budget.name = "TileBudget"
+	budget.min_value = 1
+	budget.max_value = 60000
+	budget.value = 2000
+	tile_options.add_child(budget)
+	var collisions := CheckBox.new()
+	collisions.name = "TileCollisions"
+	collisions.text = "衝突判定を生成"
+	import_section.add_child(collisions)
+	var compression := CheckBox.new()
+	compression.name = "TileCompression"
+	compression.text = "不透明画像を圧縮（S3TC対応PC向け）"
+	tile_options.add_child(compression)
 
 	# LOD auto-switch option
 	var lod_switch_check = CheckBox.new()
@@ -624,6 +706,15 @@ static func create_dialog() -> AcceptDialog:
 	import_btn.text = "Import to Project"
 	import_section.add_child(import_btn)
 
+	var attach := Button.new()
+	attach.name = "AttachButton"
+	attach.text = "開いているシーンに追加"
+	attach.visible = source_radio_gml.button_pressed
+	source_radio_gml.toggled.connect(attach.set_visible)
+	tiled.toggled.connect(attach.set_disabled)
+	attach.pressed.connect(func(): _on_import_confirmed(dialog, true))
+	import_section.add_child(attach)
+
 	# Connect LOD switch checkbox
 	lod_switch_check.toggled.connect(func(pressed):
 		lod_distance_hbox.visible = pressed
@@ -643,6 +734,11 @@ static func create_dialog() -> AcceptDialog:
 	progress_label.name = "ProgressLabel"
 	progress_label.text = "Preparing..."
 	progress_section.add_child(progress_label)
+	var stop := Button.new()
+	stop.name = "StopTileImport"
+	stop.text = "区画の変換を中止"
+	stop.hide()
+	progress_section.add_child(stop)
 
 	# Load saved settings
 	var saved_settings = _load_settings()
@@ -891,7 +987,9 @@ static func _clear_mesh_code_grid(dialog: AcceptDialog) -> void:
 
 	if mesh_grid:
 		for child in mesh_grid.get_children():
+			mesh_grid.remove_child(child)
 			child.queue_free()
+		dialog.find_child("AreaMap",true,false).rebuild()
 
 	if mesh_info_label:
 		mesh_info_label.text = "Select a dataset to see available mesh codes"
@@ -912,7 +1010,9 @@ static func _update_mesh_code_grid(dialog: AcceptDialog, source, package_flags: 
 		return
 
 	for child in mesh_grid.get_children():
+		mesh_grid.remove_child(child)
 		child.queue_free()
+	dialog.find_child("AreaMap",true,false).rebuild()
 
 	# 選択されたパッケージに対応するGMLファイルからメッシュコードを抽出
 	var gml_files = source.get_gml_files(package_flags)
@@ -935,28 +1035,24 @@ static func _update_mesh_code_grid(dialog: AcceptDialog, source, package_flags: 
 	if deselect_btn:
 		deselect_btn.disabled = false
 
-	var max_display = 100
-	var displayed = 0
-
 	for mesh_code in mesh_codes:
-		if displayed >= max_display:
-			break
-
 		var check = CheckBox.new()
 		check.text = mesh_code
 		check.button_pressed = true
 		check.set_meta("mesh_code", mesh_code)
-		check.toggled.connect(func(_pressed): _update_mesh_info_label(dialog))
+		check.toggled.connect(func(_pressed):
+			if not dialog.has_meta("mesh_label_pending"):
+				dialog.set_meta("mesh_label_pending", true)
+				_update_mesh_info_label.call_deferred(dialog))
 		mesh_grid.add_child(check)
-		displayed += 1
-
+	dialog.find_child("AreaMap",true,false).rebuild()
 	_update_mesh_info_label(dialog)
-
-	if mesh_codes.size() > max_display and mesh_info_label:
-		mesh_info_label.text += " (showing first %d of %d)" % [max_display, mesh_codes.size()]
 
 
 static func _update_mesh_info_label(dialog: AcceptDialog) -> void:
+	if not is_instance_valid(dialog):
+		return
+	dialog.remove_meta("mesh_label_pending")
 	var mesh_grid: GridContainer = dialog.find_child("MeshCodeGrid", true, false)
 	var mesh_info_label: Label = dialog.find_child("MeshInfoLabel", true, false)
 
@@ -982,8 +1078,8 @@ static func _update_output_filter(dialog: AcceptDialog) -> void:
 		return
 
 	var format_id = format_dropdown.get_selected_id()
-	var ext = PLATEAUMeshExporter.get_format_extension(format_id)
-	var format_name = PLATEAUMeshExporter.get_supported_formats()[format_id]
+	var ext = "fbx" if format_id == 3 else PLATEAUMeshExporter.get_format_extension(format_id)
+	var format_name = "FBX" if format_id == 3 else PLATEAUMeshExporter.get_supported_formats()[format_id]
 	output_file_dialog.filters = PackedStringArray(["*." + ext + " ; " + format_name + " Files"])
 	output_file_dialog.current_file = "export." + ext
 
@@ -1187,7 +1283,7 @@ static func _do_export(
 			var mesh_data = _extract_meshes_from_gml(
 				gml_path, zone_id, coordinate_system, transform_type, granularity,
 				lod_min, lod_max, highest_lod_only, export_textures, texture_packing,
-				texture_resolution
+				texture_resolution, dialog.get_meta("package_options", {})
 			)
 
 			if mesh_data.is_empty():
@@ -1210,7 +1306,7 @@ static func _do_export(
 			var parent_dir = gml_dir.get_base_dir()
 			exporter.texture_directory = parent_dir
 
-			var file_success = exporter.export_to_file(mesh_data, file_output_path, export_format)
+			var file_success = preload("plateau_fbx.gd").new().save(mesh_data, file_output_path) == OK if export_format == 3 else exporter.export_to_file(mesh_data, file_output_path, export_format)
 
 			if file_success:
 				export_count += 1
@@ -1250,7 +1346,7 @@ static func _do_export(
 			var mesh_data = _extract_meshes_from_gml(
 				gml_path, zone_id, coordinate_system, transform_type, granularity,
 				lod_min, lod_max, highest_lod_only, export_textures, texture_packing,
-				texture_resolution
+				texture_resolution, dialog.get_meta("package_options", {})
 			)
 
 			for md in mesh_data:
@@ -1273,7 +1369,7 @@ static func _do_export(
 			var parent_dir = gml_dir.get_base_dir()
 			exporter.texture_directory = parent_dir
 
-		success = exporter.export_to_file(all_mesh_data, output_path, export_format)
+		success = preload("plateau_fbx.gd").new().save(all_mesh_data, output_path) == OK if export_format == 3 else exporter.export_to_file(all_mesh_data, output_path, export_format)
 
 		progress_bar.value = 100
 
@@ -1300,7 +1396,7 @@ static func _extract_meshes_from_gml(
 	highest_lod_only: bool,
 	export_textures: bool,
 	texture_packing: bool,
-	texture_resolution: int
+	texture_resolution: int, package_options := {}
 ) -> Array:
 
 	var result: Array = []
@@ -1312,20 +1408,9 @@ static func _extract_meshes_from_gml(
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	# coordinate_systemはデフォルト（EUN=3）を使用
-	# options.coordinate_system = coordinate_system
-
-	# Transform Type: 0=Local (相対座標), 1=PlaneCartesian (絶対座標)
+	options.coordinate_system = coordinate_system
 	if transform_type == 0:
-		# Local: モデル中心を原点とした相対座標
-		# get_center_point()は緯度・経度を返すので、平面直角座標に変換する
-		var center_latlon = city_model.get_center_point(zone_id)
-		var geo_ref = PLATEAUGeoReference.new()
-		geo_ref.zone_id = zone_id
-		options.reference_point = geo_ref.project(center_latlon)
-	else:
-		# PlaneCartesian: 平面直角座標系の基準点からの絶対座標
-		options.reference_point = Vector3.ZERO
+		options.reference_point = city_model.get_projected_center(zone_id, coordinate_system)
 
 	options.mesh_granularity = granularity
 	options.min_lod = lod_min
@@ -1336,6 +1421,7 @@ static func _extract_meshes_from_gml(
 	options.unit_scale = 1.0  # メートル単位
 	options.texture_packing_resolution = texture_resolution
 
+	preload("plateau_tile_writer.gd").apply_options(options, gml_path, package_options, [lod_min,lod_max,export_textures])
 	var extracted = city_model.extract_meshes(options)
 
 	var all_meshes: Array = []
@@ -1389,7 +1475,7 @@ static func _export_finished(dialog: AcceptDialog, success: bool, progress_label
 		progress_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 
 
-static func _on_import_confirmed(dialog: AcceptDialog) -> void:
+static func _on_import_confirmed(dialog: AcceptDialog, attach := false) -> void:
 	var source_radio_dataset: CheckBox = dialog.find_child("SourceRadioDataset", true, false)
 	var input_path: LineEdit = dialog.find_child("InputPath", true, false)
 	var zone_dropdown: OptionButton = dialog.find_child("ZoneDropdown", true, false)
@@ -1416,7 +1502,7 @@ static func _on_import_confirmed(dialog: AcceptDialog) -> void:
 		progress_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 		return
 
-	if import_path.text.is_empty():
+	if not attach and import_path.text.is_empty():
 		progress_section.visible = true
 		progress_bar.value = 0
 		progress_label.text = "Error: No import folder specified"
@@ -1498,7 +1584,7 @@ static func _on_import_confirmed(dialog: AcceptDialog) -> void:
 		zone_id, coordinate_system, transform_type, granularity, lod_min, lod_max,
 		highest_lod_only, export_textures, texture_packing, texture_resolution,
 		import_path.text, lod_auto_switch, lod2_distance, lod1_distance,
-		progress_bar, progress_label
+		progress_bar, progress_label, attach
 	)
 
 
@@ -1523,7 +1609,8 @@ static func _do_import(
 	lod2_distance: float,
 	lod1_distance: float,
 	progress_bar: ProgressBar,
-	progress_label: Label
+	progress_label: Label,
+	attach := false
 ) -> void:
 
 	var start_time := Time.get_ticks_msec()
@@ -1561,301 +1648,178 @@ static func _do_import(
 	# Create output directories
 	var scene_name = input_path.get_file().get_basename() if not is_dataset else "plateau_import"
 	var output_base = import_folder.path_join(scene_name)
-	var meshes_dir = output_base.path_join("meshes")
-	var textures_dir = output_base.path_join("textures")
-
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(meshes_dir))
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(textures_dir))
-
-	print("[PLATEAU Converter] Output directories:")
-	print("  Base: ", output_base)
-	print("  Meshes: ", meshes_dir)
-	print("  Textures: ", textures_dir)
-
-	# Create root node
-	var root = PLATEAUInstancedCityModel.new()
-	root.name = scene_name
+	var options := PLATEAUMeshExtractOptions.new()
+	options.coordinate_zone_id = zone_id
+	options.coordinate_system = coordinate_system
+	options.mesh_granularity = granularity
+	options.min_lod = lod_min
+	options.max_lod = lod_max
+	options.highest_lod_only = highest_lod_only
+	options.export_appearance = export_textures
+	options.enable_texture_packing = texture_packing
+	options.texture_packing_resolution = texture_resolution
+	var collision: CheckBox = dialog.find_child("TileCollisions", true, false)
+	if not attach and dialog.find_child("TileOutput", true, false).button_pressed:
+		var writer := preload("plateau_tile_writer.gd").new()
+		writer.package_options = dialog.get_meta("package_options", {})
+		writer.local_origin = transform_type == 0
+		writer.levels = lod_auto_switch
+		writer.near_distance = lod2_distance
+		writer.middle_distance = lod1_distance
+		writer.tile_budget = int(dialog.find_child("TileBudget", true, false).value)
+		writer.collision = dialog.find_child("TileCollisions", true, false).button_pressed
+		writer.compress_opaque = dialog.find_child("TileCompression", true, false).button_pressed
+		writer.progress.connect(func(done, count, source_path):
+			progress_label.text = "Processing %s (%d/%d)" % [source_path.get_file(), done + 1, count]
+			progress_bar.value = 5.0 + 95.0 * done / count)
+		var entry := String(output_base).path_join(scene_name + "_tiles.tscn")
+		var stop: Button = dialog.find_child("StopTileImport", true, false)
+		var cancel := func(): writer.cancelled = true
+		stop.show()
+		stop.pressed.connect(cancel)
+		dialog.tree_exiting.connect(cancel)
+		var status := await writer.convert(PackedStringArray(gml_paths), entry, options, dialog.get_tree())
+		if not is_instance_valid(dialog):
+			return
+		stop.pressed.disconnect(cancel)
+		dialog.tree_exiting.disconnect(cancel)
+		stop.hide()
+		if status == ERR_SKIP:
+			_import_finished(dialog, false, progress_label)
+			progress_label.text = "変換を中止しました。以前の入口シーンを引き続き使用できます。"
+			return
+		if status != OK:
+			push_error("PLATEAU: %s (%s)" % [error_string(status), entry])
+		else:
+			progress_bar.value = 100
+			print("[PLATEAU Converter] Saved ", entry)
+		_import_finished(dialog, status == OK, progress_label)
+		return
+	var root := PLATEAUInstancedCityModel.new()
+	root.name = scene_name.validate_node_name()
 	root.zone_id = zone_id
-
-	# Set LOD Auto-Switch settings
+	root.coordinate_system = coordinate_system
+	root.mesh_granularity = granularity
+	root.min_lod = lod_min
+	root.max_lod = lod_max
 	root.lod_auto_switch_enabled = lod_auto_switch
 	root.lod2_distance = lod2_distance
 	root.lod1_distance = lod1_distance
 	root.lod_disable_in_editor = true
 
-	# Track copied textures to avoid duplicates
-	var copied_textures: Dictionary = {}
-
-	var total_files = gml_paths.size()
-	var first_file = true
-	var reference_point = Vector3.ZERO
-
-	for i in range(total_files):
-		var gml_path = gml_paths[i]
-		var file_name = gml_path.get_file()
-		progress_label.text = "Processing: %s (%d/%d)" % [file_name, i + 1, total_files]
-
-		var city_model = PLATEAUCityModel.new()
-		city_model.log_level = PLATEAUCityModel.LOG_LEVEL_NONE
-		if not city_model.load(gml_path):
-			push_error("[PLATEAU Converter] Failed to load: " + gml_path)
-			continue
-
-		var options = PLATEAUMeshExtractOptions.new()
-		options.coordinate_zone_id = zone_id
-
-		if first_file:
-			if transform_type == 0:  # Local
-				var center_latlon = city_model.get_center_point(zone_id)
-				var geo_ref = PLATEAUGeoReference.new()
-				geo_ref.zone_id = zone_id
-				reference_point = geo_ref.project(center_latlon)
-			else:
-				reference_point = Vector3.ZERO
-
-			root.set_reference_point(reference_point)
-
-			# Store latitude/longitude in root
-			var center = city_model.get_center_point(zone_id)
-			var geo_ref = PLATEAUGeoReference.new()
-			geo_ref.zone_id = zone_id
-			var latlon = geo_ref.unproject(reference_point)
-			# Note: get_center_point returns Vector3(lat, lon, 0) in some implementations
-			first_file = false
-
-		options.reference_point = reference_point
-		options.mesh_granularity = granularity
-		options.min_lod = lod_min
-		options.max_lod = lod_max
-		options.highest_lod_only = highest_lod_only
-		options.export_appearance = export_textures
-		options.enable_texture_packing = texture_packing
-		options.texture_packing_resolution = texture_resolution
-		options.unit_scale = 1.0
-
-		var extracted = city_model.extract_meshes(options)
-
-		# Create GML transform node
-		var gml_node = Node3D.new()
-		gml_node.name = file_name.get_basename()
-		root.add_child(gml_node)
-		gml_node.owner = root
-
-		# Process extracted meshes and organize by LOD
-		var lod_meshes: Dictionary = {}  # LOD number -> Array of mesh data
-
-		for root_mesh in extracted:
-			_collect_meshes_by_lod(root_mesh, lod_meshes)
-
-		# Create LOD nodes and save meshes
-		var lod_keys = lod_meshes.keys()
-		lod_keys.sort()
-
-		for lod in lod_keys:
-			var lod_node = Node3D.new()
-			lod_node.name = "LOD%d" % lod
-			gml_node.add_child(lod_node)
-			lod_node.owner = root
-
-			var mesh_array = lod_meshes[lod]
-			for j in range(mesh_array.size()):
-				var mesh_data = mesh_array[j]
-				var mesh = mesh_data.get_mesh()
-				if mesh == null:
-					continue
-
-				# Save mesh as .res file
-				var mesh_name = mesh_data.get_name()
-				if mesh_name.is_empty():
-					mesh_name = "mesh_%d" % mesh_data.get_instance_id()
-
-				var mesh_filename = "%s_LOD%d_%s.res" % [file_name.get_basename(), lod, mesh_name.replace("/", "_")]
-				var mesh_path = meshes_dir.path_join(mesh_filename)
-
-				# Copy textures if needed
-				if export_textures:
-					_copy_mesh_data_textures(mesh_data, mesh, gml_path, textures_dir, copied_textures)
-
-				ResourceSaver.save(mesh, mesh_path)
-
-				# Get transform before clearing reference
-				var mesh_transform = mesh_data.get_transform()
-
-				# Clear reference to release memory
-				mesh_array[j] = null
-
-				# Create MeshInstance3D with loaded mesh (new reference)
-				var mi = MeshInstance3D.new()
-				mi.name = mesh_name.replace("/", "_")
-				mi.mesh = load(mesh_path)
-				mi.transform = mesh_transform
-
-				# Note: LOD visibility ranges are applied later via root.apply_lod_settings()
-				# This allows LOD settings to be changed in the Inspector after import
-
-				lod_node.add_child(mi)
-				mi.owner = root
-
-			# Clear array after processing each LOD
-			lod_meshes[lod].clear()
-
-		# Clear all references for this GML file to release memory
-		lod_meshes.clear()
-		extracted.clear()
-		city_model = null
-
-		var progress = 5 + int(85.0 * (i + 1) / total_files)
-		progress_bar.value = progress
-
-	# Apply LOD settings to all MeshInstance3D nodes
-	progress_label.text = "Applying LOD settings..."
-	root.apply_lod_settings()
-
-	# Save the scene
-	progress_label.text = "Saving scene..."
-	progress_bar.value = 95
-
-	var packed_scene = PackedScene.new()
-	var result = packed_scene.pack(root)
-
-	if result != OK:
-		push_error("[PLATEAU Converter] Failed to pack scene: " + str(result))
-		_import_finished(dialog, false, progress_label)
-		root.queue_free()
-		return
-
-	var scene_path = output_base.path_join(scene_name + ".tscn")
-	result = ResourceSaver.save(packed_scene, scene_path)
-
-	if result != OK:
-		push_error("[PLATEAU Converter] Failed to save scene: " + str(result))
-		_import_finished(dialog, false, progress_label)
-		root.queue_free()
-		return
-
-	root.queue_free()
-
-	progress_bar.value = 100
-
-	var elapsed := (Time.get_ticks_msec() - start_time) / 1000.0
-
-	print("[PLATEAU Converter] Import completed in %.2f seconds" % elapsed)
-	print("[PLATEAU Converter] Scene saved to: %s" % scene_path)
-	print("[PLATEAU Converter] Textures copied: %d" % copied_textures.size())
-
-	_import_finished(dialog, true, progress_label)
+	var entry_path := String(output_base).path_join(scene_name + ".tscn")
+	var status := _build_import(root, gml_paths, options, transform_type == 0,
+			"" if attach else entry_path, progress_bar, progress_label, collision != null and collision.button_pressed, dialog.get_meta("package_options", {}))
+	if status == OK and attach:
+		var editor := Engine.get_singleton("EditorInterface")
+		var target: Node = editor.get_edited_scene_root() if editor else null
+		if target:
+			target.add_child(root, true)
+			root.owner = target
+			preload("plateau_portable.gd")._set_owner_recursive(root, target)
+			editor.mark_scene_as_unsaved()
+		else:
+			status = ERR_UNCONFIGURED
+			push_warning("Open a scene before importing.")
+	if not root.get_parent():
+		root.free()
+	if status == OK:
+		progress_bar.value = 100
+		print("[PLATEAU Converter] Imported in ", Time.get_ticks_msec() - start_time, " ms")
+	else:
+		push_warning("[PLATEAU Converter] Import failed: " + error_string(status))
+	_import_finished(dialog, status == OK, progress_label)
 
 
-static func _collect_meshes_by_lod(mesh_data, lod_meshes: Dictionary, current_lod: int = -1) -> void:
-	var name = mesh_data.get_name()
-
-	# Try to parse LOD from name
-	var lod = current_lod
-	var lod_regex = RegEx.new()
-	lod_regex.compile("LOD(\\d+)")
-	var match_result = lod_regex.search(name)
-	if match_result:
-		lod = match_result.get_string(1).to_int()
-
-	# If this mesh has geometry, add it
-	if mesh_data.get_mesh() != null:
-		var target_lod = lod if lod >= 0 else 0
-		if not lod_meshes.has(target_lod):
-			lod_meshes[target_lod] = []
-		lod_meshes[target_lod].append(mesh_data)
-
-	# Process children
-	for child in mesh_data.get_children():
-		_collect_meshes_by_lod(child, lod_meshes, lod)
-
-
-static func _copy_mesh_data_textures(mesh_data, mesh: ArrayMesh, gml_path: String, textures_dir: String, copied_textures: Dictionary) -> void:
-	if mesh == null:
-		return
-
-	var gml_dir = gml_path.get_base_dir()
-
-	# Get texture paths from mesh_data (stored during extraction)
-	var texture_paths = mesh_data.get_texture_paths()
-
-	for surface_idx in range(mesh.get_surface_count()):
-		var mat = mesh.surface_get_material(surface_idx)
-		if mat == null or not mat is StandardMaterial3D:
-			continue
-
-		var std_mat = mat as StandardMaterial3D
-		var tex = std_mat.albedo_texture
-
-		if tex == null:
-			continue
-
-		# Get texture path from mesh_data or from resource
-		var tex_path = ""
-		if surface_idx < texture_paths.size():
-			tex_path = texture_paths[surface_idx]
-		if tex_path.is_empty():
-			tex_path = tex.resource_path
-
-		if tex_path.is_empty() or tex_path.begins_with("res://"):
-			continue
-
-		# Already copied?
-		if copied_textures.has(tex_path):
-			# Update material to use copied texture
-			var cached_tex = load(copied_textures[tex_path])
-			if cached_tex:
-				std_mat.albedo_texture = cached_tex
-			continue
-
-		# Resolve texture path (may be relative to GML)
-		var src_global = tex_path
-		if not tex_path.is_absolute_path():
-			# Try relative to GML directory
-			src_global = gml_dir.path_join(tex_path)
-			# Also try parent directories (PLATEAU data structure: udx/bldg/xxx.gml, appearance/xxx.jpg)
-			if not FileAccess.file_exists(src_global):
-				var parent_dir = gml_dir.get_base_dir()
-				src_global = parent_dir.path_join(tex_path)
-			if not FileAccess.file_exists(src_global):
-				var grandparent_dir = gml_dir.get_base_dir().get_base_dir()
-				src_global = grandparent_dir.path_join(tex_path)
-
-		if not FileAccess.file_exists(src_global):
-			push_warning("[PLATEAU Converter] Texture not found: " + tex_path)
-			continue
-
-		# Copy texture file
-		var tex_filename = tex_path.get_file()
-
-		# Avoid filename collision by adding hash if needed
-		var dest_path = textures_dir.path_join(tex_filename)
-		var dest_global = ProjectSettings.globalize_path(dest_path)
-
-		if FileAccess.file_exists(dest_global):
-			# File exists, check if it's the same
-			var existing_hash = FileAccess.get_md5(dest_global)
-			var new_hash = FileAccess.get_md5(src_global)
-			if existing_hash != new_hash:
-				# Different file, add suffix
-				var base = tex_filename.get_basename()
-				var ext = tex_filename.get_extension()
-				tex_filename = "%s_%d.%s" % [base, tex_path.hash(), ext]
-				dest_path = textures_dir.path_join(tex_filename)
-				dest_global = ProjectSettings.globalize_path(dest_path)
-
-		if not FileAccess.file_exists(dest_global):
-			var err = DirAccess.copy_absolute(src_global, dest_global)
-			if err != OK:
-				push_error("[PLATEAU Converter] Failed to copy texture: " + src_global + " -> " + dest_global)
+## Publish only after the complete hierarchy and all external resources reopen.
+static func _build_import(root: PLATEAUInstancedCityModel, paths: Array[String],
+		options: PLATEAUMeshExtractOptions, local: bool, entry: String,
+		bar: ProgressBar, label: Label, collision: bool, package_options := {}) -> Error:
+	var defaults := [options.min_lod,options.max_lod,options.export_appearance]
+	var err := OK
+	var folder := ""
+	if not entry.is_empty():
+		folder = entry.get_base_dir().path_join("meshes_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+		if DirAccess.dir_exists_absolute(folder):
+			return ERR_ALREADY_EXISTS
+		err = DirAccess.make_dir_recursive_absolute(folder)
+		if err != OK:
+			return err
+	var geo := root.get_geo_reference()
+	var count := 0
+	for i in paths.size():
+		var path := paths[i]
+		label.text = "Processing " + path.get_file()
+		var model := PLATEAUCityModel.new()
+		model.log_level = PLATEAUCityModel.LOG_LEVEL_NONE
+		if not model.load(ProjectSettings.globalize_path(path)):
+			push_warning("Could not load " + path)
+			return ERR_FILE_CANT_READ
+		if i == 0 and local:
+			options.reference_point = model.get_projected_center(geo.zone_id, geo.coordinate_system, geo.unit_scale)
+			root.set_reference_point(options.reference_point)
+			geo = root.get_geo_reference()
+		preload("plateau_tile_writer.gd").apply_options(options, path, package_options, defaults)
+		var data := model.extract_meshes(options)
+		if data.is_empty():
+			return ERR_FILE_MISSING_DEPENDENCIES
+		var importer := PLATEAUImporter.new()
+		importer.show_only_max_lod = false
+		importer.generate_collision = collision
+		var branch := importer.import_to_portable_scene(data, path.get_file().get_basename(), geo, options, path)
+		importer.free()
+		if not branch:
+			return ERR_CANT_CREATE
+		root.add_child(branch, true)
+		var meshes := branch.find_children("*", "MeshInstance3D", true, false)
+		if meshes.is_empty():
+			return ERR_INVALID_DATA
+		for mi in meshes:
+			if entry.is_empty():
+				count += 1
 				continue
-			print("[PLATEAU Converter] Copied texture: ", tex_filename)
+			var mesh_path := folder.path_join("%d.res" % count)
+			err = ResourceSaver.save(mi.mesh, mesh_path)
+			if err != OK:
+				return err
+			mi.mesh = ResourceLoader.load(mesh_path, "ArrayMesh", ResourceLoader.CACHE_MODE_IGNORE)
+			if not mi.mesh:
+				return ERR_FILE_CORRUPT
+			count += 1
+		bar.value = 5 + 85.0 * (i + 1) / paths.size()
+	if count == 0:
+		return ERR_INVALID_DATA
+	label.text = "Verifying scene..."
+	root.apply_lod_settings()
+	if entry.is_empty():
+		return OK
+	var pending := folder.path_join("entry.tscn")
+	var portable := preload("plateau_portable.gd")
+	err = portable.save_scene(root, pending)
+	if err != OK:
+		return err
+	var packed := ResourceLoader.load(pending, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene
+	if not packed:
+		return ERR_FILE_CORRUPT
+	var restored := packed.instantiate()
+	if not restored:
+		return ERR_FILE_CORRUPT
+	var valid := _mesh_signature(root) == _mesh_signature(restored)
+	restored.free()
+	if not valid:
+		return ERR_FILE_CORRUPT
+	return DirAccess.rename_absolute(pending, entry)
 
-		copied_textures[tex_path] = dest_path
 
-		# Update material to use copied texture
-		var new_tex = load(dest_path)
-		if new_tex:
-			std_mat.albedo_texture = new_tex
+static func _mesh_signature(root: Node) -> Array:
+	var rows := []
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var row := [root.get_path_to(mi), mi.mesh.get_surface_count() if mi.mesh else -1]
+		for key in ["gml_id", "city_object_type", "attributes", "city_objects", "plateau_features"]:
+			if mi.has_meta(key):
+				row.append(mi.get_meta(key))
+		rows.append(row)
+	return rows
 
 
 static func _import_finished(dialog: AcceptDialog, success: bool, progress_label: Label) -> void:

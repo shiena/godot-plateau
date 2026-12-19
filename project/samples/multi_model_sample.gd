@@ -59,7 +59,7 @@ func _add_model(path: String) -> void:
 
 	# 最初のモデルの場合、参照点を設定
 	if loaded_models.is_empty():
-		shared_reference_point = city_model.get_center_point(zone_id)
+		shared_reference_point = city_model.get_projected_center(zone_id)
 		_log("Reference point set: " + str(shared_reference_point))
 
 	options.reference_point = shared_reference_point
@@ -85,6 +85,7 @@ func _add_model(path: String) -> void:
 		path
 	)
 
+	importer.free()
 	if root == null:
 		_log("[color=red]ERROR: Failed to create scene[/color]")
 		return

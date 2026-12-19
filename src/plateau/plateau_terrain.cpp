@@ -539,10 +539,16 @@ Ref<PLATEAUHeightMapData> PLATEAUTerrain::generate_from_meshes(const TypedArray<
         return result;
     }
 
-    // Merge all meshes into one
     PlateauMesh merged_mesh;
     String combined_name;
+    if (!collect_meshes(mesh_data_array, merged_mesh, combined_name)) return result;
+    return generate_from_plateau_mesh(merged_mesh, combined_name);
+#endif
+}
 
+#ifndef PLATEAU_MOBILE_PLATFORM
+bool PLATEAUTerrain::collect_meshes(const TypedArray<PLATEAUMeshData> &mesh_data_array,
+        PlateauMesh &merged_mesh, String &combined_name) {
     for (int mesh_idx = 0; mesh_idx < mesh_data_array.size(); mesh_idx++) {
         Ref<PLATEAUMeshData> mesh_data = mesh_data_array[mesh_idx];
         if (mesh_data.is_null()) {
@@ -615,19 +621,9 @@ Ref<PLATEAUHeightMapData> PLATEAUTerrain::generate_from_meshes(const TypedArray<
         }
     }
 
-    if (merged_mesh.getVertices().empty() || merged_mesh.getIndices().empty()) {
-        UtilityFunctions::printerr("PLATEAUTerrain: no valid mesh data found in array");
-        return result;
-    }
-
-    UtilityFunctions::print("PLATEAUTerrain: merged ", static_cast<int64_t>(mesh_data_array.size()), " meshes, ",
-                           static_cast<int64_t>(merged_mesh.getVertices().size()), " vertices");
-
-    return generate_from_plateau_mesh(merged_mesh, combined_name);
-#endif
+    return !merged_mesh.getVertices().empty() && !merged_mesh.getIndices().empty();
 }
 
-#ifndef PLATEAU_MOBILE_PLATFORM
 Ref<PLATEAUHeightMapData> PLATEAUTerrain::generate_from_plateau_mesh(const plateau::polygonMesh::Mesh &mesh, const String &name) {
     Ref<PLATEAUHeightMapData> result;
 
@@ -682,7 +678,7 @@ void PLATEAUTerrain::generate_from_meshes_async(const TypedArray<PLATEAUMeshData
 #endif
 
 #ifndef PLATEAU_MOBILE_PLATFORM
-    if (is_processing_.load()) {
+    if (async_job_.busy()) {
         UtilityFunctions::printerr("PLATEAUTerrain: Already processing");
         return;
     }
@@ -693,28 +689,40 @@ void PLATEAUTerrain::generate_from_meshes_async(const TypedArray<PLATEAUMeshData
         return;
     }
 
-    is_processing_.store(true);
-    pending_mesh_data_ = mesh_data_array;
-
-    WorkerThreadPool::get_singleton()->add_task(
-        callable_mp(this, &PLATEAUTerrain::_generate_thread_func)
-    );
+    // Snapshot settings and geometry before leaving the calling thread.
+    Ref<PLATEAUTerrain> job;
+    job.instantiate();
+    job->texture_width_ = texture_width_;
+    job->texture_height_ = texture_height_;
+    job->offset_ = offset_;
+    job->fill_edges_ = fill_edges_;
+    job->apply_blur_filter_ = apply_blur_filter_;
+    job->input_ = std::make_unique<PlateauMesh>();
+    if (!collect_meshes(mesh_data_array, *job->input_, job->input_name_)) {
+        call_deferred("emit_signal", "generate_completed", Ref<PLATEAUHeightMapData>());
+        return;
+    }
+    auto work = callable_mp(this, &PLATEAUTerrain::_generate_thread_func).bind(Ref<PLATEAUTerrain>(this), job);
+    if (!async_job_.start(work, "PLATEAU heightmap generation")) {
+        call_deferred("emit_signal", "generate_completed", Ref<PLATEAUHeightMapData>());
+    }
 #endif
 }
 
-void PLATEAUTerrain::_generate_thread_func() {
 #ifndef PLATEAU_MOBILE_PLATFORM
-    Ref<PLATEAUHeightMapData> result = generate_from_meshes(pending_mesh_data_);
-
-    is_processing_.store(false);
-    pending_mesh_data_.clear();
-
-    call_deferred("emit_signal", "generate_completed", result);
-#endif
+void PLATEAUTerrain::_generate_thread_func(Ref<PLATEAUTerrain> self, Ref<PLATEAUTerrain> job) {
+    auto result = job->generate_from_plateau_mesh(*job->input_, job->input_name_);
+    callable_mp(this, &PLATEAUTerrain::_finish_generation).bind(self, result).call_deferred();
 }
+
+void PLATEAUTerrain::_finish_generation(Ref<PLATEAUTerrain>, Ref<PLATEAUHeightMapData> result) {
+    async_job_.finish([] {});
+    emit_signal("generate_completed", result);
+}
+#endif
 
 bool PLATEAUTerrain::is_processing() const {
-    return is_processing_.load();
+    return async_job_.busy();
 }
 
 void PLATEAUTerrain::_bind_methods() {

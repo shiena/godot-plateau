@@ -6,7 +6,6 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
-#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -21,7 +20,7 @@
 
 #include "plateau_city_model.h"
 
-#include <atomic>
+#include "plateau_async_job.h"
 
 namespace godot {
 
@@ -183,11 +182,14 @@ private:
     bool apply_blur_filter_;
 
     // Async processing state
-    std::atomic<bool> is_processing_{false};
-    TypedArray<PLATEAUMeshData> pending_mesh_data_;
-
-    // Async worker function
-    void _generate_thread_func();
+    PLATEAUAsyncJob async_job_;
+#ifndef PLATEAU_MOBILE_PLATFORM
+    std::unique_ptr<plateau::polygonMesh::Mesh> input_;
+    String input_name_;
+    static bool collect_meshes(const TypedArray<PLATEAUMeshData> &data, plateau::polygonMesh::Mesh &mesh, String &name);
+    void _generate_thread_func(Ref<PLATEAUTerrain> self, Ref<PLATEAUTerrain> job);
+    void _finish_generation(Ref<PLATEAUTerrain> self, Ref<PLATEAUHeightMapData> result);
+#endif
 };
 
 } // namespace godot

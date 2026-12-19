@@ -200,7 +200,7 @@ func _on_load_completed(success: bool) -> void:
 	# メッシュ抽出オプション (Primary粒度で建物単位)
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.mesh_granularity = 1  # Primary
 	options.export_appearance = true
 

@@ -101,7 +101,7 @@ Vector3 PLATEAURnLineString::get_lerp_point(float t) const {
     float current_length = 0.0f;
     for (int i = 1; i < points_.size(); i++) {
         float segment_length = points_[i - 1].distance_to(points_[i]);
-        if (current_length + segment_length >= target_length) {
+        if (segment_length > 0 && current_length + segment_length >= target_length) {
             float segment_t = (target_length - current_length) / segment_length;
             return points_[i - 1].lerp(points_[i], segment_t);
         }
@@ -315,7 +315,18 @@ Ref<PLATEAURnWay> PLATEAURnWay::create(const Ref<PLATEAURnLineString> &line, boo
     return way;
 }
 
+bool PLATEAURnWay::insert_point(int index, const Vector3 &point) {
+    if (!line_string_.is_valid() || !point.is_finite() || index <= 0 || index >= get_point_count()) return false;
+    auto points = line_string_->get_points();
+    int pos = is_reversed_ ? points.size() - index : index;
+    if (point.is_equal_approx(points[pos-1]) || point.is_equal_approx(points[pos])) return false;
+    points.insert(pos, point);
+    line_string_->set_points(points);
+    return true;
+}
+
 void PLATEAURnWay::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("insert_point", "index", "point"), &PLATEAURnWay::insert_point);
     ClassDB::bind_method(D_METHOD("set_line_string", "line"), &PLATEAURnWay::set_line_string);
     ClassDB::bind_method(D_METHOD("get_line_string"), &PLATEAURnWay::get_line_string);
     ClassDB::bind_method(D_METHOD("set_is_reversed", "reversed"), &PLATEAURnWay::set_is_reversed);
@@ -365,6 +376,7 @@ Ref<PLATEAURnWay> PLATEAURnTrack::get_to_border() const {
 }
 
 void PLATEAURnTrack::set_spline(const Ref<Curve3D> &spline) {
+    generated_.unref();
     spline_ = spline;
 }
 
@@ -373,6 +385,7 @@ Ref<Curve3D> PLATEAURnTrack::get_spline() const {
 }
 
 void PLATEAURnTrack::set_turn_type(PLATEAURnTurnType type) {
+    generated_.unref();
     turn_type_ = type;
 }
 
@@ -381,6 +394,7 @@ PLATEAURnTurnType PLATEAURnTrack::get_turn_type() const {
 }
 
 void PLATEAURnTrack::build_spline() {
+    generated_.unref();
     if (from_border_.is_null() || to_border_.is_null()) return;
 
     spline_.instantiate();
@@ -480,14 +494,18 @@ bool PLATEAURnIntersectionEdge::is_valid() const {
 }
 
 bool PLATEAURnIntersectionEdge::is_median_border() const {
-    if (road_.is_null()) return false;
-    Ref<PLATEAURnLane> median = road_->get_median_lane();
-    return median.is_valid();
+    if (road_.is_null() || border_.is_null()) return false;
+    auto median = road_->get_median_lane();
+    return median.is_valid() && (border_->is_same_line_reference(median->get_prev_border()) ||
+            border_->is_same_line_reference(median->get_next_border()));
 }
 
 PLATEAURnFlowType PLATEAURnIntersectionEdge::get_flow_type() const {
-    // Simplified implementation
-    return FLOW_BOTH;
+    const auto lanes = get_connected_lanes();
+    if (lanes.is_empty()) return FLOW_EMPTY;
+    Ref<PLATEAURnLane> lane = lanes[0];
+    if (road_->get_main_lane_count() == 1 && !(lane->get_attributes() & LANE_ATTR_ONE_WAY)) return FLOW_BOTH;
+    return border_->is_same_line_reference(lane->get_next_border()) ? FLOW_INBOUND : FLOW_OUTBOUND;
 }
 
 Vector3 PLATEAURnIntersectionEdge::calc_center() const {
@@ -497,8 +515,14 @@ Vector3 PLATEAURnIntersectionEdge::calc_center() const {
 
 TypedArray<PLATEAURnLane> PLATEAURnIntersectionEdge::get_connected_lanes() const {
     TypedArray<PLATEAURnLane> result;
-    if (road_.is_null()) return result;
-    return road_->get_main_lanes();
+    if (road_.is_null() || border_.is_null()) return result;
+    auto lanes = road_->get_main_lanes();
+    for (int i = 0; i < lanes.size(); ++i) {
+        Ref<PLATEAURnLane> lane = lanes[i];
+        if (lane.is_valid() && (border_->is_same_line_reference(lane->get_prev_border()) ||
+                border_->is_same_line_reference(lane->get_next_border()))) result.append(lane);
+    }
+    return result;
 }
 
 void PLATEAURnIntersectionEdge::_bind_methods() {
@@ -534,11 +558,11 @@ PLATEAURnLane::~PLATEAURnLane() {
 }
 
 void PLATEAURnLane::set_parent_road(const Ref<PLATEAURnRoad> &road) {
-    parent_road_ = road;
+    parent_road_ = road.is_valid() ? road->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoad> PLATEAURnLane::get_parent_road() const {
-    return parent_road_;
+    return Ref<PLATEAURnRoad>(Object::cast_to<PLATEAURnRoad>(ObjectDB::get_instance(parent_road_)));
 }
 
 void PLATEAURnLane::set_left_way(const Ref<PLATEAURnWay> &way) {
@@ -659,36 +683,65 @@ Ref<PLATEAURnWay> PLATEAURnLane::create_center_way() const {
     return PLATEAURnWay::create(line);
 }
 
+static TypedArray<PLATEAURnLane> adjacent_lanes(const PLATEAURnLane &lane, bool forward) {
+    TypedArray<PLATEAURnLane> lanes;
+    auto road = lane.get_parent_road();
+    if (road.is_null()) return lanes;
+    bool next = forward != lane.get_is_reversed();
+    auto neighbor = next ? road->get_next() : road->get_prev();
+    Ref<PLATEAURnRoad> other = neighbor;
+    if (other.is_valid()) {
+        const auto source = road->get_main_lanes(), target = other->get_main_lanes();
+        const bool same_end = (other->get_next() == road) == next;
+        for (int i = 0; i < source.size(); ++i) {
+            if (Ref<PLATEAURnLane>(source[i]).ptr() != &lane) continue;
+            for (int j = 0; j < target.size(); ++j) {
+                if (source.size() == target.size() && j != (same_end ? target.size() - 1 - i : i)) continue;
+                Ref<PLATEAURnLane> candidate = target[j];
+                if (candidate.is_valid() && ((target.size() == 1 && !(candidate->get_attributes() & LANE_ATTR_ONE_WAY)) ||
+                        candidate->get_is_reversed() == (lane.get_is_reversed() != same_end))) lanes.append(candidate);
+            }
+            break;
+        }
+        return lanes;
+    }
+    Ref<PLATEAURnIntersection> junction = neighbor;
+    if (junction.is_null()) return lanes;
+    const auto edges = junction->get_borders();
+    const auto border = forward ? lane.get_next_border() : lane.get_prev_border();
+    if (border.is_null()) return lanes;
+    for (int i = 0; i < edges.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> edge = edges[i];
+        if (edge->get_road() == road) continue;
+        auto track = forward ? junction->find_track(border, edge->get_border()) : junction->find_track(edge->get_border(), border);
+        if (track.is_valid()) lanes.append_array(edge->get_connected_lanes());
+    }
+    return lanes;
+}
+
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_prev_lanes() const {
-    // Would need connection tracking
-    return TypedArray<PLATEAURnLane>();
+    return adjacent_lanes(*this, false);
 }
 
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_next_lanes() const {
-    return TypedArray<PLATEAURnLane>();
+    return adjacent_lanes(*this, true);
 }
 
 void PLATEAURnLane::reverse() {
     is_reversed_ = !is_reversed_;
 
-    // Swap left/right
-    Ref<PLATEAURnWay> temp = left_way_;
-    left_way_ = right_way_;
-    right_way_ = temp;
-
-    // Swap prev/next borders
-    temp = prev_border_;
-    prev_border_ = next_border_;
-    next_border_ = temp;
-}
-
-TypedArray<PLATEAURnLane> PLATEAURnLane::split(int split_num) const {
-    TypedArray<PLATEAURnLane> result;
-    // Implementation would split lane into multiple lanes
-    return result;
+    auto flip = [](const Ref<PLATEAURnWay> &way) {
+        return way.is_valid() ? way->reversed_way() : Ref<PLATEAURnWay>();
+    };
+    const auto left = left_way_, start = prev_border_;
+    left_way_ = flip(right_way_);
+    right_way_ = flip(left);
+    prev_border_ = flip(next_border_);
+    next_border_ = flip(start);
 }
 
 void PLATEAURnLane::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("split", "split_num"), &PLATEAURnLane::split);
     ClassDB::bind_method(D_METHOD("set_parent_road", "road"), &PLATEAURnLane::set_parent_road);
     ClassDB::bind_method(D_METHOD("get_parent_road"), &PLATEAURnLane::get_parent_road);
     ClassDB::bind_method(D_METHOD("set_left_way", "way"), &PLATEAURnLane::set_left_way);
@@ -714,13 +767,13 @@ void PLATEAURnLane::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_prev_lanes"), &PLATEAURnLane::get_prev_lanes);
     ClassDB::bind_method(D_METHOD("get_next_lanes"), &PLATEAURnLane::get_next_lanes);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnLane::reverse);
-    ClassDB::bind_method(D_METHOD("split", "split_num"), &PLATEAURnLane::split);
 
     BIND_ENUM_CONSTANT(LANE_ATTR_NONE);
     BIND_ENUM_CONSTANT(LANE_ATTR_LEFT_TURN);
     BIND_ENUM_CONSTANT(LANE_ATTR_RIGHT_TURN);
     BIND_ENUM_CONSTANT(LANE_ATTR_STRAIGHT);
     BIND_ENUM_CONSTANT(LANE_ATTR_MEDIAN);
+    BIND_ENUM_CONSTANT(LANE_ATTR_ONE_WAY);
 }
 
 // ============================================================================
@@ -783,22 +836,8 @@ bool PLATEAURnSideWalk::is_all_way_valid() const {
            start_edge_way_.is_valid() && end_edge_way_.is_valid();
 }
 
-void PLATEAURnSideWalk::align() {
-    // Align way directions to edge ways
-}
-
-void PLATEAURnSideWalk::reverse() {
-    Ref<PLATEAURnWay> temp = start_edge_way_;
-    start_edge_way_ = end_edge_way_;
-    end_edge_way_ = temp;
-}
-
-bool PLATEAURnSideWalk::try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other) {
-    // Implementation would merge adjacent sidewalks
-    return false;
-}
-
 void PLATEAURnSideWalk::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("try_merge_neighbor", "other"), &PLATEAURnSideWalk::try_merge_neighbor);
     ClassDB::bind_method(D_METHOD("set_outside_way", "way"), &PLATEAURnSideWalk::set_outside_way);
     ClassDB::bind_method(D_METHOD("get_outside_way"), &PLATEAURnSideWalk::get_outside_way);
     ClassDB::bind_method(D_METHOD("set_inside_way", "way"), &PLATEAURnSideWalk::set_inside_way);
@@ -813,7 +852,6 @@ void PLATEAURnSideWalk::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_all_way_valid"), &PLATEAURnSideWalk::is_all_way_valid);
     ClassDB::bind_method(D_METHOD("align"), &PLATEAURnSideWalk::align);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnSideWalk::reverse);
-    ClassDB::bind_method(D_METHOD("try_merge_neighbor", "other"), &PLATEAURnSideWalk::try_merge_neighbor);
 
     BIND_ENUM_CONSTANT(SIDEWALK_UNDEFINED);
     BIND_ENUM_CONSTANT(SIDEWALK_LEFT_LANE);
@@ -840,6 +878,10 @@ int64_t PLATEAURnRoadBase::get_id() const {
 }
 
 void PLATEAURnRoadBase::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_gml_ids"), &PLATEAURnRoadBase::get_gml_ids);
+    ClassDB::bind_method(D_METHOD("set_gml_id", "id"), &PLATEAURnRoadBase::set_gml_id);
+    ClassDB::bind_method(D_METHOD("get_gml_id"), &PLATEAURnRoadBase::get_gml_id);
+    ADD_PROPERTY(PropertyInfo(Variant::STRING, "gml_id"), "set_gml_id", "get_gml_id");
     ClassDB::bind_method(D_METHOD("set_id", "id"), &PLATEAURnRoadBase::set_id);
     ClassDB::bind_method(D_METHOD("get_id"), &PLATEAURnRoadBase::get_id);
     ClassDB::bind_method(D_METHOD("is_road"), &PLATEAURnRoadBase::is_road);
@@ -859,19 +901,19 @@ PLATEAURnRoad::~PLATEAURnRoad() {
 }
 
 void PLATEAURnRoad::set_prev(const Ref<PLATEAURnRoadBase> &prev) {
-    prev_ = prev;
+    prev_ = prev.is_valid() ? prev->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoadBase> PLATEAURnRoad::get_prev() const {
-    return prev_;
+    return Ref<PLATEAURnRoadBase>(Object::cast_to<PLATEAURnRoadBase>(ObjectDB::get_instance(prev_)));
 }
 
 void PLATEAURnRoad::set_next(const Ref<PLATEAURnRoadBase> &next) {
-    next_ = next;
+    next_ = next.is_valid() ? next->get_instance_id() : 0;
 }
 
 Ref<PLATEAURnRoadBase> PLATEAURnRoad::get_next() const {
-    return next_;
+    return Ref<PLATEAURnRoadBase>(Object::cast_to<PLATEAURnRoadBase>(ObjectDB::get_instance(next_)));
 }
 
 void PLATEAURnRoad::add_main_lane(const Ref<PLATEAURnLane> &lane) {
@@ -884,6 +926,7 @@ void PLATEAURnRoad::add_main_lane(const Ref<PLATEAURnLane> &lane) {
 void PLATEAURnRoad::remove_main_lane(const Ref<PLATEAURnLane> &lane) {
     int idx = main_lanes_.find(lane);
     if (idx >= 0) {
+        lane->set_parent_road({});
         main_lanes_.remove_at(idx);
     }
 }
@@ -897,8 +940,10 @@ int PLATEAURnRoad::get_main_lane_count() const {
 }
 
 void PLATEAURnRoad::set_median_lane(const Ref<PLATEAURnLane> &lane) {
+    if (median_lane_.is_valid()) median_lane_->set_parent_road({});
     median_lane_ = lane;
     if (lane.is_valid()) {
+        lane->set_parent_road(Ref<PLATEAURnRoad>(this));
         lane->set_attributes(lane->get_attributes() | LANE_ATTR_MEDIAN);
     }
 }
@@ -991,25 +1036,24 @@ bool PLATEAURnRoad::is_empty_road() const {
 }
 
 Ref<PLATEAURnWay> PLATEAURnRoad::get_merged_side_way(bool left) const {
-    TypedArray<PLATEAURnLane> lanes = left ? get_left_lanes() : get_right_lanes();
-    if (lanes.size() == 0) return Ref<PLATEAURnWay>();
-
-    Ref<PLATEAURnLane> outermost = lanes[left ? 0 : lanes.size() - 1];
-    return left ? outermost->get_left_way() : outermost->get_right_way();
+    if (main_lanes_.is_empty()) return {};
+    Ref<PLATEAURnLane> lane = main_lanes_[left ? 0 : main_lanes_.size() - 1];
+    if (lane.is_null()) return {};
+    const bool reversed = lane->get_is_reversed();
+    auto side = (left != reversed) ? lane->get_left_way() : lane->get_right_way();
+    return reversed && side.is_valid() ? side->reversed_way() : side;
 }
 
 void PLATEAURnRoad::reverse() {
     // Swap prev/next
-    Ref<PLATEAURnRoadBase> temp = prev_;
+    auto temp = prev_;
     prev_ = next_;
     next_ = temp;
 
-    // Reverse all lanes
-    for (int i = 0; i < main_lanes_.size(); i++) {
-        Ref<PLATEAURnLane> lane = main_lanes_[i];
-        if (lane.is_valid()) {
-            lane->reverse();
-        }
+    // Changing the road axis keeps each lane's actual direction of travel.
+    for (int i = 0; i <= main_lanes_.size(); ++i) {
+        Ref<PLATEAURnLane> lane = i == main_lanes_.size() ? median_lane_ : Ref<PLATEAURnLane>(main_lanes_[i]);
+        if (lane.is_valid()) lane->set_is_reversed(!lane->get_is_reversed());
     }
 
     // Reverse lane order
@@ -1020,11 +1064,8 @@ void PLATEAURnRoad::reverse() {
     main_lanes_ = reversed;
 }
 
-void PLATEAURnRoad::align_lane_borders() {
-    // Implementation would align border directions
-}
-
 void PLATEAURnRoad::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("align_lane_borders"), &PLATEAURnRoad::align_lane_borders);
     ClassDB::bind_method(D_METHOD("set_prev", "prev"), &PLATEAURnRoad::set_prev);
     ClassDB::bind_method(D_METHOD("get_prev"), &PLATEAURnRoad::get_prev);
     ClassDB::bind_method(D_METHOD("set_next", "next"), &PLATEAURnRoad::set_next);
@@ -1049,7 +1090,6 @@ void PLATEAURnRoad::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_empty_road"), &PLATEAURnRoad::is_empty_road);
     ClassDB::bind_method(D_METHOD("get_merged_side_way", "left"), &PLATEAURnRoad::get_merged_side_way);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnRoad::reverse);
-    ClassDB::bind_method(D_METHOD("align_lane_borders"), &PLATEAURnRoad::align_lane_borders);
 }
 
 // ============================================================================
@@ -1090,15 +1130,41 @@ TypedArray<PLATEAURnIntersectionEdge> PLATEAURnIntersection::get_borders() const
     return result;
 }
 
-void PLATEAURnIntersection::add_track(const Ref<PLATEAURnTrack> &track) {
-    if (track.is_valid()) {
-        tracks_.append(track);
+void PLATEAURnTrack::mark_generated() {
+    generated_ = spline_.is_valid() ? Ref<Curve3D>(spline_->duplicate()) : Ref<Curve3D>();
+}
+
+bool PLATEAURnTrack::is_manual() const {
+    if (generated_.is_null() || spline_.is_null() || spline_->get_point_count() != 2) return true;
+    for (int i = 0; i < 2; ++i) {
+        if (generated_->get_point_position(i) != spline_->get_point_position(i) ||
+            generated_->get_point_in(i) != spline_->get_point_in(i) ||
+            generated_->get_point_out(i) != spline_->get_point_out(i)) return true;
     }
+    return false;
+}
+
+static bool same_turn(const Ref<PLATEAURnTrack> &track, const Ref<PLATEAURnWay> &from, const Ref<PLATEAURnWay> &to) {
+    return track.is_valid() && track->get_from_border().is_valid() && track->get_to_border().is_valid() &&
+        track->get_from_border()->is_same_line_reference(from) && track->get_to_border()->is_same_line_reference(to);
+}
+
+void PLATEAURnIntersection::add_track(const Ref<PLATEAURnTrack> &track) {
+    if (track.is_null()) return;
+    auto from = track->get_from_border(), to = track->get_to_border();
+    if (from.is_null() || to.is_null()) return;
+    for (int i = blocked_.size() - 1; i >= 0; --i)
+        if (same_turn(blocked_[i], from, to)) blocked_.remove_at(i);
+    if (from->get_line_string().is_null() || to->get_line_string().is_null()) return;
+    auto old = find_track(from, to);
+    if (old.is_valid()) tracks_.erase(old);
+    tracks_.append(track);
 }
 
 void PLATEAURnIntersection::remove_track(const Ref<PLATEAURnTrack> &track) {
     int idx = tracks_.find(track);
     if (idx >= 0) {
+        blocked_.append(track);
         tracks_.remove_at(idx);
     }
 }
@@ -1110,35 +1176,90 @@ TypedArray<PLATEAURnTrack> PLATEAURnIntersection::get_tracks() const {
 Ref<PLATEAURnTrack> PLATEAURnIntersection::find_track(const Ref<PLATEAURnWay> &from, const Ref<PLATEAURnWay> &to) const {
     for (int i = 0; i < tracks_.size(); i++) {
         Ref<PLATEAURnTrack> track = tracks_[i];
-        if (track.is_valid() &&
-            track->get_from_border()->is_same_line_reference(from) &&
-            track->get_to_border()->is_same_line_reference(to)) {
+        if (same_turn(track, from, to)) {
             return track;
         }
     }
     return Ref<PLATEAURnTrack>();
 }
 
+static Vector3 lane_heading(const Ref<PLATEAURnIntersectionEdge> &edge, bool inbound) {
+    const auto lanes = edge->get_connected_lanes();
+    if (lanes.is_empty()) return {};
+    Ref<PLATEAURnLane> lane = lanes[0];
+    const bool end = edge->get_border()->is_same_line_reference(lane->get_next_border());
+    Vector3 tangent;
+    for (const auto &side : {lane->get_left_way(), lane->get_right_way()}) {
+        if (side.is_null() || side->get_point_count() < 2) continue;
+        const int i = end ? side->get_point_count() - 1 : 0;
+        tangent += (side->get_point(i) - side->get_point(end ? i - 1 : 1)).normalized();
+    }
+    return (inbound ? tangent : -tangent).normalized();
+}
+
+static PLATEAURnTurnType classify_turn(Vector3 from, Vector3 to) {
+    from.y = to.y = 0;
+    if (from.is_zero_approx() || to.is_zero_approx()) return TURN_STRAIGHT;
+    const auto angle = Math::rad_to_deg(Math::atan2(from.cross(to).y, from.dot(to)));
+    const auto magnitude = Math::abs(angle);
+    if (magnitude < 22.5f) return TURN_STRAIGHT;
+    if (magnitude < 67.5f) return angle > 0 ? TURN_LEFT_FRONT : TURN_RIGHT_FRONT;
+    if (magnitude < 112.5f) return angle > 0 ? TURN_LEFT : TURN_RIGHT;
+    if (magnitude < 157.5f) return angle > 0 ? TURN_LEFT_BACK : TURN_RIGHT_BACK;
+    return TURN_U_TURN;
+}
+
 void PLATEAURnIntersection::build_tracks() {
+    align();
+    TypedArray<PLATEAURnTrack> edits, old_blocks = blocked_;
+    for (int i = 0; i < tracks_.size(); ++i) {
+        Ref<PLATEAURnTrack> track = tracks_[i];
+        if (track.is_valid() && track->is_manual()) edits.append(track);
+    }
     tracks_.clear();
-
-    TypedArray<PLATEAURnIntersectionEdge> borders = get_borders();
-
-    // Create track for each pair of borders
-    for (int i = 0; i < borders.size(); i++) {
-        Ref<PLATEAURnIntersectionEdge> from_edge = borders[i];
-        for (int j = 0; j < borders.size(); j++) {
-            if (i == j) continue;
-
-            Ref<PLATEAURnIntersectionEdge> to_edge = borders[j];
-
+    blocked_ = TypedArray<PLATEAURnTrack>();
+    auto borders = get_borders();
+    for (int i = 0; i < borders.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> from = borders[i];
+        if (!(from->get_flow_type() & FLOW_INBOUND)) continue;
+        const auto heading = lane_heading(from, true);
+        for (int j = 0; j < borders.size(); ++j) {
+            Ref<PLATEAURnIntersectionEdge> to = borders[j];
+            if (to->get_road() == from->get_road() || !(to->get_flow_type() & FLOW_OUTBOUND)) continue;
+            bool handled = false;
+            for (int k = 0; k < old_blocks.size(); ++k) {
+                if (!same_turn(old_blocks[k], from->get_border(), to->get_border())) continue;
+                blocked_.append(old_blocks[k]);
+                handled = true;
+                break;
+            }
+            if (handled) continue;
+            for (int k = 0; k < edits.size(); ++k) {
+                Ref<PLATEAURnTrack> edited = edits[k];
+                if (!same_turn(edited, from->get_border(), to->get_border())) continue;
+                auto curve = edited->get_spline();
+                if (curve.is_null() || curve->get_point_count() < 2) continue;
+                curve->set_point_position(0, from->calc_center());
+                curve->set_point_position(curve->get_point_count() - 1, to->calc_center());
+                tracks_.append(edited);
+                handled = true;
+                break;
+            }
+            if (handled) continue;
+            const auto exit = lane_heading(to, false);
+            const auto reach = from->calc_center().distance_to(to->calc_center()) * 0.3f;
+            Ref<Curve3D> curve;
+            curve.instantiate();
+            curve->add_point(from->calc_center(), Vector3(), heading * reach);
+            curve->add_point(to->calc_center(), -exit * reach, Vector3());
             Ref<PLATEAURnTrack> track;
             track.instantiate();
-            track->set_from_border(from_edge->get_border());
-            track->set_to_border(to_edge->get_border());
-            track->build_spline();
-
-            add_track(track);
+            track->set_from_border(from->get_border());
+            track->set_to_border(to->get_border());
+            track->set_spline(curve);
+            track->set_turn_type(classify_turn(heading, exit));
+            track->mark_generated();
+            tracks_.append(track);
         }
     }
 }
@@ -1148,7 +1269,26 @@ bool PLATEAURnIntersection::is_empty_intersection() const {
 }
 
 void PLATEAURnIntersection::align() {
-    // Would sort edges clockwise
+    const auto center = get_center();
+    auto angle = [&](Ref<PLATEAURnIntersectionEdge> edge) {
+        Vector3 v = edge->calc_center() - center;
+        return Math::atan2(v.z, v.x);
+    };
+    for (int i = 0; i < edges_.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> edge = edges_[i];
+        auto way = edge->get_border();
+        if (way.is_valid() && way->get_point_count() >= 2) {
+            auto a = way->get_point(0) - center;
+            auto b = way->get_point(way->get_point_count() - 1) - center;
+            if (a.cross(b).y > 0) edge->set_border(way->reversed_way());
+        }
+        int j = i;
+        while (j > 0 && angle(edges_[j - 1]) > angle(edge)) {
+            edges_[j] = edges_[j - 1];
+            --j;
+        }
+        edges_[j] = edge;
+    }
 }
 
 bool PLATEAURnIntersection::is_inside_2d(const Vector3 &pos) const {
@@ -1187,7 +1327,12 @@ Vector3 PLATEAURnIntersection::get_center() const {
     return count > 0 ? sum / count : Vector3();
 }
 
+TypedArray<PLATEAURnSideWalk> PLATEAURnIntersection::get_sidewalks() const {
+    return source_road_.is_valid() ? source_road_->get_sidewalks() : TypedArray<PLATEAURnSideWalk>();
+}
+
 void PLATEAURnIntersection::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_sidewalks"), &PLATEAURnIntersection::get_sidewalks);
     ClassDB::bind_method(D_METHOD("add_edge", "edge"), &PLATEAURnIntersection::add_edge);
     ClassDB::bind_method(D_METHOD("remove_edge", "edge"), &PLATEAURnIntersection::remove_edge);
     ClassDB::bind_method(D_METHOD("get_edges"), &PLATEAURnIntersection::get_edges);
@@ -1322,24 +1467,6 @@ TypedArray<PLATEAURnIntersectionEdge> PLATEAURnModel::collect_all_edges() const 
     return result;
 }
 
-Ref<PLATEAURnIntersection> PLATEAURnModel::convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks) {
-    // Implementation would convert a road segment to an intersection
-    return Ref<PLATEAURnIntersection>();
-}
-
-Ref<PLATEAURnRoad> PLATEAURnModel::convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection) {
-    // Implementation would convert an intersection to a road
-    return Ref<PLATEAURnRoad>();
-}
-
-void PLATEAURnModel::merge_road_groups() {
-    // Implementation would merge consecutive roads
-}
-
-void PLATEAURnModel::split_lanes_by_width(float width, bool rebuild_tracks) {
-    // Implementation would split lanes wider than specified width
-}
-
 bool PLATEAURnModel::check() const {
     // Validate the network
     for (int i = 0; i < roads_.size(); i++) {
@@ -1349,17 +1476,6 @@ bool PLATEAURnModel::check() const {
         }
     }
     return true;
-}
-
-Ref<PLATEAURnModel> PLATEAURnModel::create_from_mesh_data(const TypedArray<PLATEAUMeshData> &mesh_data_array) {
-    Ref<PLATEAURnModel> model;
-    model.instantiate();
-
-    // This would parse road mesh data to extract network structure
-    // For now, just create an empty model
-    UtilityFunctions::push_warning("PLATEAURnModel::create_from_mesh_data not fully implemented");
-
-    return model;
 }
 
 Ref<ArrayMesh> PLATEAURnModel::generate_mesh() const {
@@ -1408,35 +1524,15 @@ Ref<ArrayMesh> PLATEAURnModel::generate_mesh() const {
     return st->commit();
 }
 
-Dictionary PLATEAURnModel::serialize() const {
-    Dictionary result;
-    result["factory_version"] = factory_version_;
-
-    // Serialize roads, intersections, sidewalks
-    // Implementation would be more complete
-
-    return result;
-}
-
-Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
-    Ref<PLATEAURnModel> model;
-    model.instantiate();
-
-    if (data.has("factory_version")) {
-        model->set_factory_version(data["factory_version"]);
-    }
-
-    // Deserialize roads, intersections, sidewalks
-    // Implementation would be more complete
-
-    return model;
-}
-
 int64_t PLATEAURnModel::allocate_id() {
     return next_id_++;
 }
 
 void PLATEAURnModel::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("convert_intersection_to_road", "intersection"), &PLATEAURnModel::convert_intersection_to_road);
+    ClassDB::bind_method(D_METHOD("convert_road_to_intersection", "road", "build_tracks"), &PLATEAURnModel::convert_road_to_intersection, DEFVAL(true));
+    ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
+    ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("add_road", "road"), &PLATEAURnModel::add_road);
     ClassDB::bind_method(D_METHOD("remove_road", "road"), &PLATEAURnModel::remove_road);
     ClassDB::bind_method(D_METHOD("get_roads"), &PLATEAURnModel::get_roads);
@@ -1452,10 +1548,6 @@ void PLATEAURnModel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("collect_all_lanes"), &PLATEAURnModel::collect_all_lanes);
     ClassDB::bind_method(D_METHOD("collect_all_ways"), &PLATEAURnModel::collect_all_ways);
     ClassDB::bind_method(D_METHOD("collect_all_edges"), &PLATEAURnModel::collect_all_edges);
-    ClassDB::bind_method(D_METHOD("convert_road_to_intersection", "road", "build_tracks"), &PLATEAURnModel::convert_road_to_intersection, DEFVAL(true));
-    ClassDB::bind_method(D_METHOD("convert_intersection_to_road", "intersection"), &PLATEAURnModel::convert_intersection_to_road);
-    ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
-    ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("check"), &PLATEAURnModel::check);
     ClassDB::bind_static_method("PLATEAURnModel", D_METHOD("create_from_mesh_data", "mesh_data_array"), &PLATEAURnModel::create_from_mesh_data);
     ClassDB::bind_method(D_METHOD("generate_mesh"), &PLATEAURnModel::generate_mesh);

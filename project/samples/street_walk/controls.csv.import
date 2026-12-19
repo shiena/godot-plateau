@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://b70qsb60tfkhq"
+
+[deps]
+
+files=["res://samples/street_walk/controls.ja.translation", "res://samples/street_walk/controls.en.translation"]
+
+source_file="res://samples/street_walk/controls.csv"
+dest_files=["res://samples/street_walk/controls.ja.translation", "res://samples/street_walk/controls.en.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

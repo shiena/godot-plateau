@@ -1,5 +1,6 @@
 #include "plateau_city_model_scene.h"
 #include "plateau_city_object_type.h"
+#include "plateau_importer.h"
 
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -143,8 +144,7 @@ double PLATEAUCityModelScene::get_latitude() const {
     if (geo_reference_.is_null()) {
         return 0.0;
     }
-    Vector3 origin = geo_reference_->get_reference_point();
-    Vector3 lat_lon = geo_reference_->unproject(origin);
+    Vector3 lat_lon = geo_reference_->unproject(Vector3());
     return lat_lon.x;
 }
 
@@ -152,8 +152,7 @@ double PLATEAUCityModelScene::get_longitude() const {
     if (geo_reference_.is_null()) {
         return 0.0;
     }
-    Vector3 origin = geo_reference_->get_reference_point();
-    Vector3 lat_lon = geo_reference_->unproject(origin);
+    Vector3 lat_lon = geo_reference_->unproject(Vector3());
     return lat_lon.y;
 }
 
@@ -161,7 +160,7 @@ TypedArray<Node3D> PLATEAUCityModelScene::get_gml_transforms() const {
     TypedArray<Node3D> result;
     for (int i = 0; i < get_child_count(); i++) {
         Node3D *child = Object::cast_to<Node3D>(get_child(i));
-        if (child && gml_path_to_node_.has(child->get_name())) {
+        if (child && node_to_options_.has(String(child->get_name()))) {
             result.append(child);
         }
     }
@@ -186,11 +185,6 @@ Node3D *PLATEAUCityModelScene::import_gml(const String &gml_path, const Ref<PLAT
         return nullptr;
     }
 
-    // Set geo reference if provided
-    if (geo_reference_.is_valid() && options.is_valid()) {
-        // Options should already have coordinate zone set
-    }
-
     // Extract meshes
     TypedArray<PLATEAUMeshData> mesh_data_array = city_model->extract_meshes(options);
     if (mesh_data_array.is_empty()) {
@@ -198,81 +192,39 @@ Node3D *PLATEAUCityModelScene::import_gml(const String &gml_path, const Ref<PLAT
         return nullptr;
     }
 
-    // Create root node for this GML
-    Node3D *gml_root = memnew(Node3D);
-    String base_name = gml_path.get_file().get_basename();
-    gml_root->set_name(base_name);
-    add_child(gml_root);
-    gml_root->set_owner(get_owner() ? get_owner() : this);
-
-    // Build scene hierarchy from mesh data
-    for (int i = 0; i < mesh_data_array.size(); i++) {
-        Ref<PLATEAUMeshData> mesh_data = mesh_data_array[i];
-        if (mesh_data.is_null()) continue;
-
-        // Create MeshInstance3D
-        if (mesh_data->get_mesh().is_valid()) {
-            MeshInstance3D *mesh_instance = memnew(MeshInstance3D);
-            mesh_instance->set_name(mesh_data->get_name().is_empty() ? String("Mesh_") + String::num_int64(i) : mesh_data->get_name());
-            mesh_instance->set_mesh(mesh_data->get_mesh());
-            mesh_instance->set_transform(mesh_data->get_transform());
-
-            // Store mesh data as metadata for later retrieval
-            mesh_instance->set_meta("plateau_mesh_data", mesh_data);
-            mesh_instance->set_meta("gml_id", mesh_data->get_gml_id());
-            mesh_instance->set_meta("city_object_type", mesh_data->get_city_object_type());
-
-            gml_root->add_child(mesh_instance);
-            mesh_instance->set_owner(get_owner() ? get_owner() : this);
-        }
-
-        // Recursively add children
-        for (int j = 0; j < mesh_data->get_child_count(); j++) {
-            Ref<PLATEAUMeshData> child_data = mesh_data->get_child(j);
-            if (child_data.is_valid() && child_data->get_mesh().is_valid()) {
-                MeshInstance3D *child_instance = memnew(MeshInstance3D);
-                child_instance->set_name(child_data->get_name().is_empty() ? String("Mesh_") + String::num_int64(j) : child_data->get_name());
-                child_instance->set_mesh(child_data->get_mesh());
-                child_instance->set_transform(child_data->get_transform());
-                child_instance->set_meta("plateau_mesh_data", child_data);
-                child_instance->set_meta("gml_id", child_data->get_gml_id());
-                child_instance->set_meta("city_object_type", child_data->get_city_object_type());
-
-                gml_root->add_child(child_instance);
-                child_instance->set_owner(get_owner() ? get_owner() : this);
-            }
-        }
+    // Complete extraction before replacing the previous import.
+    Node3D *previous = get_gml_transform(gml_path);
+    if (previous) {
+        remove_gml(previous);
     }
+    Node3D *gml_root = memnew(Node3D);
+    gml_root->set_name(gml_path.get_file().get_basename());
+    add_child(gml_root, true);
+    Node *owner = get_owner() ? get_owner() : this;
+    gml_root->set_owner(owner);
+    auto *builder = memnew(PLATEAUImporter);
+    builder->build_scene_hierarchy(mesh_data_array, gml_root, owner, true);
+    memdelete(builder);
 
     // Store mappings
-    gml_path_to_node_[gml_path] = gml_root->get_name();
-    node_to_options_[gml_root->get_name()] = options;
+    gml_path_to_node_[gml_path] = String(gml_root->get_name());
+    node_to_options_[String(gml_root->get_name())] = options;
 
     return gml_root;
-}
-
-void PLATEAUCityModelScene::import_gml_async(const String &gml_path, const Ref<PLATEAUMeshExtractOptions> &options) {
-    // For now, just call sync version
-    // TODO: Implement proper async with signals
-    Node3D *result = import_gml(gml_path, options);
-    emit_signal("gml_imported", gml_path, result != nullptr);
 }
 
 PackedInt32Array PLATEAUCityModelScene::get_lods(Node3D *gml_transform) const {
     PackedInt32Array result;
     if (!gml_transform) return result;
 
-    // Collect unique LODs from mesh metadata
-    for (int i = 0; i < gml_transform->get_child_count(); i++) {
-        MeshInstance3D *mesh_instance = Object::cast_to<MeshInstance3D>(gml_transform->get_child(i));
-        if (mesh_instance && mesh_instance->has_meta("lod")) {
-            int lod = mesh_instance->get_meta("lod");
-            if (result.find(lod) == -1) {
-                result.append(lod);
-            }
+    auto levels = get_lod_transforms(gml_transform);
+    for (int i = 0; i < levels.size(); ++i) {
+        Node3D *level = Object::cast_to<Node3D>(levels[i]);
+        String suffix = String(level->get_name()).trim_prefix("LOD");
+        if (suffix.is_valid_int()) {
+            result.append(suffix.to_int());
         }
     }
-
     result.sort();
     return result;
 }
@@ -298,7 +250,7 @@ TypedArray<Node3D> PLATEAUCityModelScene::get_city_objects(Node3D *gml_transform
     // Find LOD node
     Node3D *lod_node = Object::cast_to<Node3D>(gml_transform->find_child("LOD" + String::num_int64(lod), false, false));
     if (!lod_node) {
-        lod_node = gml_transform; // Fall back to gml_transform itself
+        return result;
     }
 
     // Collect all mesh instances recursively
@@ -379,10 +331,6 @@ bool PLATEAUCityModelScene::reload_gml(Node3D *gml_transform) {
         options = node_to_options_[node_name];
     }
 
-    // Remove old transform
-    remove_gml(gml_transform);
-
-    // Re-import
     return import_gml(gml_path, options) != nullptr;
 }
 
@@ -434,7 +382,6 @@ void PLATEAUCityModelScene::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_gml_transforms"), &PLATEAUCityModelScene::get_gml_transforms);
     ClassDB::bind_method(D_METHOD("get_gml_transform", "gml_path"), &PLATEAUCityModelScene::get_gml_transform);
     ClassDB::bind_method(D_METHOD("import_gml", "gml_path", "options"), &PLATEAUCityModelScene::import_gml);
-    ClassDB::bind_method(D_METHOD("import_gml_async", "gml_path", "options"), &PLATEAUCityModelScene::import_gml_async);
     ClassDB::bind_method(D_METHOD("get_lods", "gml_transform"), &PLATEAUCityModelScene::get_lods);
     ClassDB::bind_method(D_METHOD("get_lod_transforms", "gml_transform"), &PLATEAUCityModelScene::get_lod_transforms);
     ClassDB::bind_method(D_METHOD("get_city_objects", "gml_transform", "lod"), &PLATEAUCityModelScene::get_city_objects);
@@ -452,7 +399,6 @@ void PLATEAUCityModelScene::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "longitude", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_READ_ONLY | PROPERTY_USAGE_EDITOR), "", "get_longitude");
     ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "filter_condition", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUFilterCondition"), "set_filter_condition", "get_filter_condition");
 
-    ADD_SIGNAL(MethodInfo("gml_imported", PropertyInfo(Variant::STRING, "gml_path"), PropertyInfo(Variant::BOOL, "success")));
 }
 
 } // namespace godot

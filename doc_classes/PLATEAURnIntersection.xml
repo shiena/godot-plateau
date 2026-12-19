@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_sidewalks" qualifiers="const">
+			<return type="PLATEAURnSideWalk[]" />
+			<description>
+				Return sidewalks carried over from the converted road.
+			</description>
+		</method>
 		<method name="add_edge">
 			<return type="void" />
 			<param index="0" name="edge" type="PLATEAURnIntersectionEdge" />
@@ -39,14 +45,14 @@
 			<return type="void" />
 			<param index="0" name="track" type="PLATEAURnTrack" />
 			<description>
-				Add a track.
+				Add or replace the track and allow this turn again.
 			</description>
 		</method>
 		<method name="remove_track">
 			<return type="void" />
 			<param index="0" name="track" type="PLATEAURnTrack" />
 			<description>
-				Remove a track.
+				Remove the track and block this turn during subsequent rebuilds while its two lane borders remain connected.
 			</description>
 		</method>
 		<method name="get_tracks" qualifiers="const">
@@ -66,7 +72,7 @@
 		<method name="build_tracks">
 			<return type="void" />
 			<description>
-				Build all tracks automatically.
+				Rebuild automatic turns after aligning the edges. Preserve manually edited paths and blocked turns between surviving lane borders.
 			</description>
 		</method>
 		<method name="is_empty_intersection" qualifiers="const">

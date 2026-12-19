@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_gml_ids" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Return all contributing CityGML feature IDs, starting with [member gml_id].
+			</description>
+		</method>
 		<method name="is_road" qualifiers="virtual const">
 			<return type="bool" />
 			<description>
@@ -23,6 +29,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="gml_id" type="String" setter="set_gml_id" getter="get_gml_id">
+			Primary CityGML ID. Assigning a new ID replaces the source list.
+		</member>
 		<member name="id" type="int" setter="set_id" getter="get_id" default="0">
 			Unique identifier.
 		</member>

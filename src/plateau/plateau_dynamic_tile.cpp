@@ -15,8 +15,7 @@ PLATEAUDynamicTile::PLATEAUDynamicTile() :
     zoom_level_(0),
     load_state_(LOAD_STATE_NONE),
     next_load_state_(LOAD_STATE_NONE),
-    distance_from_camera_(0.0f),
-    loaded_instance_(nullptr) {
+    distance_from_camera_(0.0f) {
 }
 
 PLATEAUDynamicTile::~PLATEAUDynamicTile() {
@@ -75,19 +74,19 @@ void PLATEAUDynamicTile::set_distance(float distance) {
 }
 
 Node3D *PLATEAUDynamicTile::get_loaded_instance() const {
-    return loaded_instance_;
+    return Object::cast_to<Node3D>(ObjectDB::get_instance(loaded_instance_));
 }
 
 void PLATEAUDynamicTile::set_loaded_instance(Node3D *instance) {
-    loaded_instance_ = instance;
+    loaded_instance_ = instance ? instance->get_instance_id() : 0;
 }
 
 void PLATEAUDynamicTile::set_parent_tile(const Ref<PLATEAUDynamicTile> &parent) {
-    parent_tile_ = parent;
+    parent_tile_ = parent.is_valid() ? parent->get_instance_id() : 0;
 }
 
 Ref<PLATEAUDynamicTile> PLATEAUDynamicTile::get_parent_tile() const {
-    return parent_tile_;
+    return Ref<PLATEAUDynamicTile>(Object::cast_to<PLATEAUDynamicTile>(ObjectDB::get_instance(parent_tile_)));
 }
 
 void PLATEAUDynamicTile::add_child_tile(const Ref<PLATEAUDynamicTile> &child) {
@@ -396,7 +395,6 @@ void PLATEAUDynamicTileMetaStore::_bind_methods() {
 
 PLATEAUDynamicTileManager::PLATEAUDynamicTileManager() :
     state_(STATE_NONE),
-    camera_(nullptr),
     auto_update_(true),
     ignore_y_(true),
     is_processing_(false),
@@ -412,36 +410,23 @@ PLATEAUDynamicTileManager::~PLATEAUDynamicTileManager() {
 }
 
 void PLATEAUDynamicTileManager::_ready() {
-    set_process(auto_update_);
+    set_process(auto_update_ || !load_queue_.empty() || !unload_queue_.empty());
 }
 
 void PLATEAUDynamicTileManager::_process(double delta) {
-    if (!auto_update_ || state_ != STATE_OPERATING) {
-        return;
-    }
-
-    // Get camera position
-    Vector3 camera_pos;
-    if (camera_) {
-        camera_pos = camera_->get_global_position();
-    } else {
-        // Try to find current camera
-        Viewport *viewport = get_viewport();
-        if (viewport) {
-            Camera3D *current_camera = viewport->get_camera_3d();
-            if (current_camera) {
-                camera_pos = current_camera->get_global_position();
+    if (state_ != STATE_OPERATING) return;
+    if (auto_update_) {
+        Camera3D *camera = get_camera();
+        if (!camera && get_viewport()) camera = get_viewport()->get_camera_3d();
+        if (camera) {
+            Vector3 position = to_local(camera->get_global_position());
+            if (!has_position_ || check_camera_position_changed(position, 10.0f)) {
+                update_by_camera_position(position);
             }
         }
     }
-
-    // Check if camera moved significantly
-    if (check_camera_position_changed(camera_pos, 10.0f)) {
-        update_by_camera_position(camera_pos);
-    }
-
-    // Process load/unload queues
     process_queues();
+    if (!auto_update_ && load_queue_.empty() && unload_queue_.empty()) set_process(false);
 }
 
 PLATEAUDynamicTileManager::ManagerState PLATEAUDynamicTileManager::get_state() const {
@@ -449,17 +434,17 @@ PLATEAUDynamicTileManager::ManagerState PLATEAUDynamicTileManager::get_state() c
 }
 
 void PLATEAUDynamicTileManager::set_camera(Camera3D *camera) {
-    camera_ = camera;
+    camera_ = camera ? camera->get_instance_id() : 0;
 }
 
 Camera3D *PLATEAUDynamicTileManager::get_camera() const {
-    return camera_;
+    return Object::cast_to<Camera3D>(ObjectDB::get_instance(camera_));
 }
 
 void PLATEAUDynamicTileManager::set_auto_update(bool enable) {
     auto_update_ = enable;
     if (is_inside_tree()) {
-        set_process(auto_update_);
+        set_process(auto_update_ || !load_queue_.empty() || !unload_queue_.empty());
     }
 }
 
@@ -516,6 +501,8 @@ void PLATEAUDynamicTileManager::initialize(const Ref<PLATEAUDynamicTileMetaStore
         return;
     }
 
+    if (state_ == STATE_CLEANING_UP) return;
+    cleanup();
     state_ = STATE_INITIALIZING;
     tiles_.clear();
     address_to_tile_.clear();
@@ -523,7 +510,7 @@ void PLATEAUDynamicTileManager::initialize(const Ref<PLATEAUDynamicTileMetaStore
     // Create tiles from meta info
     for (int i = 0; i < meta_store->get_tile_count(); i++) {
         Ref<PLATEAUDynamicTileMetaInfo> info = meta_store->get_tile_meta_info(i);
-        if (info.is_null()) continue;
+        if (info.is_null() || info->get_address().is_empty() || address_to_tile_.has(info->get_address())) continue;
 
         Ref<PLATEAUDynamicTile> tile;
         tile.instantiate();
@@ -549,6 +536,7 @@ void PLATEAUDynamicTileManager::update_by_camera_position(const Vector3 &positio
     }
 
     is_processing_.store(true);
+    has_position_ = true;
     last_camera_position_ = position;
 
     // Calculate distances
@@ -572,21 +560,28 @@ void PLATEAUDynamicTileManager::update_by_camera_position(const Vector3 &positio
 }
 
 void PLATEAUDynamicTileManager::force_load_tiles(const PackedStringArray &addresses) {
+    if (state_ != STATE_OPERATING) return;
+    cancel_load();
+    Dictionary seen;
     for (int i = 0; i < addresses.size(); i++) {
-        if (address_to_tile_.has(addresses[i])) {
-            Ref<PLATEAUDynamicTile> tile = address_to_tile_[addresses[i]];
-            if (tile.is_valid() && tile->get_load_state() != PLATEAUDynamicTile::LOAD_STATE_LOADED) {
-                load_tile(tile);
-            }
+        if (!address_to_tile_.has(addresses[i])) {
+            batch_failed_ = true;
+            continue;
         }
+        if (seen.has(addresses[i])) continue;
+        seen[addresses[i]] = true;
+        Ref<PLATEAUDynamicTile> tile = address_to_tile_[addresses[i]];
+        if (!tile->get_loaded_instance()) load_queue_.push(tile);
     }
+    set_process(true);
 }
 
 void PLATEAUDynamicTileManager::cancel_load() {
-    std::lock_guard<std::mutex> lock(load_mutex_);
-    while (!load_queue_.empty()) {
-        load_queue_.pop();
-    }
+    ++generation_;
+    generated_ = 0;
+    batch_failed_ = false;
+    load_queue_ = {};
+    unload_queue_ = {};
 }
 
 TypedArray<PLATEAUDynamicTile> PLATEAUDynamicTileManager::get_tiles() const {
@@ -630,7 +625,10 @@ Vector3 PLATEAUDynamicTileManager::get_last_camera_position() const {
 }
 
 void PLATEAUDynamicTileManager::cleanup() {
+    if (state_ == STATE_CLEANING_UP) return;
     state_ = STATE_CLEANING_UP;
+    cancel_load();
+    has_position_ = false;
 
     for (int i = 0; i < tiles_.size(); i++) {
         Ref<PLATEAUDynamicTile> tile = tiles_[i];
@@ -774,7 +772,8 @@ void PLATEAUDynamicTileManager::execute_load_unload() {
     std::sort(sorted_tiles.begin(), sorted_tiles.end(),
         [](const auto &a, const auto &b) { return a.first < b.first; });
 
-    std::lock_guard<std::mutex> lock(load_mutex_);
+    cancel_load();
+    set_process(true);
 
     for (const auto &pair : sorted_tiles) {
         Ref<PLATEAUDynamicTile> tile = pair.second;
@@ -795,12 +794,12 @@ void PLATEAUDynamicTileManager::execute_load_unload() {
 }
 
 void PLATEAUDynamicTileManager::process_queues() {
-    std::lock_guard<std::mutex> lock(load_mutex_);
+    const auto batch = generation_;
 
     int processed = 0;
 
     // Process unload queue first (to free resources)
-    while (!unload_queue_.empty() && processed < tiles_per_frame_) {
+    while (!unload_queue_.empty() && processed < tiles_per_frame_ && batch == generation_) {
         Ref<PLATEAUDynamicTile> tile = unload_queue_.front();
         unload_queue_.pop();
         unload_tile(tile);
@@ -808,11 +807,19 @@ void PLATEAUDynamicTileManager::process_queues() {
     }
 
     // Process load queue
-    while (!load_queue_.empty() && processed < tiles_per_frame_) {
+    while (!load_queue_.empty() && processed < tiles_per_frame_ && batch == generation_) {
         Ref<PLATEAUDynamicTile> tile = load_queue_.front();
         load_queue_.pop();
         load_tile(tile);
+        if (batch != generation_) return;
+        if (tile->get_load_state() == PLATEAUDynamicTile::LOAD_STATE_LOADED) ++generated_;
+        else batch_failed_ = true;
         processed++;
+    }
+    if (batch == generation_ && load_queue_.empty() && unload_queue_.empty() && generated_ > 0) {
+        int count = generated_;
+        generated_ = 0;
+        if (!batch_failed_) emit_signal("tiles_loaded", count);
     }
 }
 
@@ -844,14 +851,15 @@ void PLATEAUDynamicTileManager::load_tile(const Ref<PLATEAUDynamicTile> &tile) {
 }
 
 void PLATEAUDynamicTileManager::unload_tile(const Ref<PLATEAUDynamicTile> &tile) {
-    if (tile.is_null()) return;
+    if (tile.is_null() || !tile->get_loaded_instance() ||
+        tile->get_load_state() == PLATEAUDynamicTile::LOAD_STATE_UNLOADING) return;
 
     tile->set_load_state(PLATEAUDynamicTile::LOAD_STATE_UNLOADING);
 
     Node3D *instance = tile->get_loaded_instance();
     if (instance) {
         emit_signal("tile_unloading", tile);
-        instance->queue_free();
+        if (auto *live = tile->get_loaded_instance()) live->queue_free();
         tile->set_loaded_instance(nullptr);
     }
 
@@ -876,8 +884,9 @@ Node3D *PLATEAUDynamicTileManager::instantiate_tile(const Ref<PLATEAUDynamicTile
     Node3D *instance_3d = Object::cast_to<Node3D>(instance);
 
     if (instance_3d) {
-        add_child(instance_3d);
         tile->set_loaded_instance(instance_3d);
+        add_child(instance_3d);
+        if (!tile->get_loaded_instance()) return nullptr;
     } else if (instance) {
         instance->queue_free();
     }
@@ -920,6 +929,7 @@ void PLATEAUDynamicTileManager::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "force_high_resolution_addresses"), "set_force_high_resolution_addresses", "get_force_high_resolution_addresses");
 
     ADD_SIGNAL(MethodInfo("initialized"));
+    ADD_SIGNAL(MethodInfo("tiles_loaded", PropertyInfo(Variant::INT, "count")));
     ADD_SIGNAL(MethodInfo("tile_loaded", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));
     ADD_SIGNAL(MethodInfo("tile_unloading", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));
     ADD_SIGNAL(MethodInfo("tile_unloaded", PropertyInfo(Variant::OBJECT, "tile", PROPERTY_HINT_RESOURCE_TYPE, "PLATEAUDynamicTile")));

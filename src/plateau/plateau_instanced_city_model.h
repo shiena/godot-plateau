@@ -89,6 +89,9 @@ public:
     // Apply LOD settings to all MeshInstance3D children
     void apply_lod_settings();
 
+    static void configure_lods(Node3D *branch, bool dynamic, bool highest_only,
+            float near_distance, float far_distance);
+
     // Reset LOD settings (disable visibility_range)
     void reset_lod_settings();
 
@@ -99,9 +102,6 @@ protected:
     static void _bind_methods();
 
 private:
-    // Helper to recursively apply LOD settings
-    void apply_lod_to_mesh(class MeshInstance3D *mesh, int lod, int max_lod, int min_lod, bool use_lod);
-
     // GeoReference data
     int zone_id_;
     Vector3 reference_point_;

@@ -20,6 +20,7 @@ var pending_options: PLATEAUMeshExtractOptions
 var pending_geo_reference: PLATEAUGeoReference
 var pending_gml_files: Array = []
 var current_gml_index: int = 0
+var origin_ready := false
 var bounds_min: Vector3 = Vector3.INF
 var bounds_max: Vector3 = -Vector3.INF
 var all_gml_files: Array = []  # All GML files for selected packages
@@ -111,7 +112,7 @@ func _update_package_checkboxes(packages: int) -> void:
 		{"flag": PLATEAUDatasetSource.PACKAGE_WATER_BODY, "name": "WaterBody (wtr)", "display": "水部"},
 		{"flag": PLATEAUDatasetSource.PACKAGE_BRIDGE, "name": "Bridge (brid)", "display": "橋梁"},
 		{"flag": PLATEAUDatasetSource.PACKAGE_TUNNEL, "name": "Tunnel (tun)", "display": "トンネル"},
-		{"flag": PLATEAUDatasetSource.PACKAGE_FLOOD, "name": "Flood (fld)", "display": "浸水想定区域"},
+		{"flag": PLATEAUDatasetSource.PACKAGE_DISASTER_RISK, "name": "DisasterRisk (fld)", "display": "災害リスク"},
 		{"flag": PLATEAUDatasetSource.PACKAGE_URBAN_PLANNING, "name": "UrbanPlanning (urf)", "display": "都市計画"},
 	]
 
@@ -277,6 +278,7 @@ func _on_import_pressed() -> void:
 	# Store GML files for sequential import
 	pending_gml_files = Array(gml_files)
 	current_gml_index = 0
+	origin_ready = false
 
 	# Reset bounds
 	bounds_min = Vector3.INF
@@ -335,10 +337,11 @@ func _on_load_completed(success: bool) -> void:
 		_import_next_gml()
 		return
 
-	# Update geo reference with center point
-	var center = city_model.get_center_point(pending_geo_reference.zone_id)
-	pending_geo_reference.reference_point = center
-	pending_options.reference_point = center
+	if not origin_ready:
+		var center = city_model.get_projected_center(pending_geo_reference.zone_id)
+		pending_geo_reference.reference_point = center
+		pending_options.reference_point = center
+		origin_ready = true
 
 	var progress_text = "(%d/%d)" % [current_gml_index + 1, pending_gml_files.size()]
 	_update_loading("Extracting meshes " + progress_text + "...")
@@ -429,7 +432,7 @@ func _format_packages(packages: int) -> String:
 	if packages & PLATEAUDatasetSource.PACKAGE_WATER_BODY: names.append("WaterBody")
 	if packages & PLATEAUDatasetSource.PACKAGE_BRIDGE: names.append("Bridge")
 	if packages & PLATEAUDatasetSource.PACKAGE_TUNNEL: names.append("Tunnel")
-	if packages & PLATEAUDatasetSource.PACKAGE_FLOOD: names.append("Flood")
+	if packages & PLATEAUDatasetSource.PACKAGE_DISASTER_RISK: names.append("DisasterRisk")
 	if packages & PLATEAUDatasetSource.PACKAGE_URBAN_PLANNING: names.append("UrbanPlanning")
 	return ", ".join(names) if not names.is_empty() else "(none)"
 
@@ -598,25 +601,31 @@ func _convert_granularity(target_granularity: int) -> void:
 	var converter = PLATEAUGranularityConverter.new()
 	converter.grid_count = 1
 
-	# Detect current granularity
-	var typed_array: Array[PLATEAUMeshData] = []
-	for md in current_mesh_data:
-		typed_array.append(md)
-
-	var current_granularity = PLATEAUGranularityConverter.detect_granularity(typed_array)
-	_log("Current granularity (detected): " + granularity_names[current_granularity])
-
 	var start_time = Time.get_ticks_msec()
-	var converted = converter.convert(typed_array, target_granularity)
+	var converted: Array[PLATEAUMeshData] = []
+	for info in pending_gml_files:
+		var source := PLATEAUCityModel.new()
+		if not source.load(info.get_path()):
+			_hide_loading()
+			return
+		var batch := converter.convert(source, pending_options, target_granularity)
+		if batch.is_empty():
+			_hide_loading()
+			return
+		converted.append_array(batch)
+	if converted.is_empty():
+		_hide_loading()
+		return
+	var flat := PLATEAUUtils.flatten_mesh_data(converted)
 	var convert_time = Time.get_ticks_msec() - start_time
 
 	_log("Convert time: " + str(convert_time) + " ms")
 	_log("Before: " + str(current_mesh_data.size()) + " meshes")
-	_log("After: " + str(converted.size()) + " meshes")
+	_log("After: " + str(flat.size()) + " meshes")
 
 	# Clear previous meshes
 	_clear_meshes()
-	current_mesh_data = Array(converted)
+	current_mesh_data = flat
 
 	# Update options with new granularity
 	if pending_options != null:

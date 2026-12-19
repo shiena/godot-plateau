@@ -66,7 +66,7 @@ private:
     String display_name_;
     int64_t type_;
     int64_t package_;
-    Ref<PLATEAUCityObjectTypeNode> parent_;
+    uint64_t parent_id_ = 0;
     TypedArray<PLATEAUCityObjectTypeNode> children_;
 
     void collect_types(PackedInt64Array &result) const;

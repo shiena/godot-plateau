@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/curve3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 namespace godot {
@@ -48,6 +49,7 @@ enum PLATEAURnLaneAttribute {
     LANE_ATTR_RIGHT_TURN = 1 << 1,
     LANE_ATTR_STRAIGHT = 1 << 2,
     LANE_ATTR_MEDIAN = 1 << 3,
+    LANE_ATTR_ONE_WAY = 1 << 4,
 };
 
 /**
@@ -139,6 +141,7 @@ public:
     PLATEAURnWay();
     ~PLATEAURnWay();
 
+    bool insert_point(int index, const Vector3 &point);
     void set_line_string(const Ref<PLATEAURnLineString> &line);
     Ref<PLATEAURnLineString> get_line_string() const;
 
@@ -219,6 +222,11 @@ private:
     Ref<PLATEAURnWay> from_border_;
     Ref<PLATEAURnWay> to_border_;
     Ref<Curve3D> spline_;
+    Ref<Curve3D> generated_;
+public:
+    bool is_manual() const;
+    void mark_generated();
+private:
     PLATEAURnTurnType turn_type_;
 };
 
@@ -266,6 +274,8 @@ public:
     PLATEAURnLane();
     ~PLATEAURnLane();
 
+    TypedArray<PLATEAURnLane> split(int split_num) const;
+
     void set_parent_road(const Ref<PLATEAURnRoad> &road);
     Ref<PLATEAURnRoad> get_parent_road() const;
 
@@ -308,14 +318,11 @@ public:
     // Reverse direction
     void reverse();
 
-    // Split into multiple lanes
-    TypedArray<PLATEAURnLane> split(int split_num) const;
-
 protected:
     static void _bind_methods();
 
 private:
-    Ref<PLATEAURnRoad> parent_road_;
+    uint64_t parent_road_ = 0;
     Ref<PLATEAURnWay> left_way_;
     Ref<PLATEAURnWay> right_way_;
     Ref<PLATEAURnWay> prev_border_;
@@ -333,6 +340,8 @@ class PLATEAURnSideWalk : public RefCounted {
 public:
     PLATEAURnSideWalk();
     ~PLATEAURnSideWalk();
+
+    bool try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other);
 
     void set_outside_way(const Ref<PLATEAURnWay> &way);
     Ref<PLATEAURnWay> get_outside_way() const;
@@ -358,9 +367,6 @@ public:
     // Reverse start/end
     void reverse();
 
-    // Try merge with neighbor sidewalk
-    bool try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other);
-
 protected:
     static void _bind_methods();
 
@@ -385,6 +391,13 @@ public:
     // Get unique ID
     void set_id(int64_t id);
     int64_t get_id() const;
+    void set_gml_id(const String &id) {
+        gml_ids_.clear();
+        if (!id.is_empty()) gml_ids_.append(id);
+    }
+    String get_gml_id() const { return gml_ids_.is_empty() ? String() : gml_ids_[0]; }
+    PackedStringArray get_gml_ids() const { return gml_ids_; }
+    void set_gml_ids(const PackedStringArray &ids) { gml_ids_ = ids; }
 
     // Check if this is a road or intersection
     virtual bool is_road() const { return false; }
@@ -395,6 +408,7 @@ protected:
 
 private:
     int64_t id_;
+    PackedStringArray gml_ids_;
 };
 
 /**
@@ -406,6 +420,8 @@ class PLATEAURnRoad : public PLATEAURnRoadBase {
 public:
     PLATEAURnRoad();
     ~PLATEAURnRoad();
+
+    void align_lane_borders();
 
     bool is_road() const override { return true; }
 
@@ -450,15 +466,13 @@ public:
     // Reverse prev/next and all lanes
     void reverse();
 
-    // Align lane border directions
-    void align_lane_borders();
-
 protected:
     static void _bind_methods();
 
 private:
-    Ref<PLATEAURnRoadBase> prev_;
-    Ref<PLATEAURnRoadBase> next_;
+    // The model owns the network. Reciprocal links must not keep removed roads alive.
+    uint64_t prev_ = 0;
+    uint64_t next_ = 0;
     TypedArray<PLATEAURnLane> main_lanes_;
     Ref<PLATEAURnLane> median_lane_;
     TypedArray<PLATEAURnSideWalk> sidewalks_;
@@ -473,6 +487,8 @@ class PLATEAURnIntersection : public PLATEAURnRoadBase {
 public:
     PLATEAURnIntersection();
     ~PLATEAURnIntersection();
+
+    TypedArray<PLATEAURnSideWalk> get_sidewalks() const;
 
     bool is_intersection() const override { return true; }
 
@@ -507,8 +523,12 @@ protected:
     static void _bind_methods();
 
 private:
+    friend class PLATEAURnModel;
+    // Detached geometry for lossless conversion, with weak links to the arms.
+    Ref<PLATEAURnRoad> source_road_;
     TypedArray<PLATEAURnIntersectionEdge> edges_;
     TypedArray<PLATEAURnTrack> tracks_;
+    TypedArray<PLATEAURnTrack> blocked_;
 };
 
 /**
@@ -539,6 +559,14 @@ public:
     PLATEAURnModel();
     ~PLATEAURnModel();
 
+    Ref<PLATEAURnRoad> convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection);
+
+    Ref<PLATEAURnIntersection> convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks = true);
+
+    int merge_road_groups();
+
+    int split_lanes_by_width(float width, bool rebuild_tracks = true);
+
     // Roads
     void add_road(const Ref<PLATEAURnRoad> &road);
     void remove_road(const Ref<PLATEAURnRoad> &road);
@@ -563,16 +591,6 @@ public:
     TypedArray<PLATEAURnLane> collect_all_lanes() const;
     TypedArray<PLATEAURnWay> collect_all_ways() const;
     TypedArray<PLATEAURnIntersectionEdge> collect_all_edges() const;
-
-    // Conversion
-    Ref<PLATEAURnIntersection> convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks = true);
-    Ref<PLATEAURnRoad> convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection);
-
-    // Merge road groups
-    void merge_road_groups();
-
-    // Split lanes by width
-    void split_lanes_by_width(float width, bool rebuild_tracks = true);
 
     // Validation
     bool check() const;

@@ -25,6 +25,35 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="convert_intersection_to_road">
+			<return type="PLATEAURnRoad" />
+			<param index="0" name="intersection" type="PLATEAURnIntersection" />
+			<description>
+				Restore a converted road or bridge two compatible arms with straight lane sides. Return null without editing the graph when a branch, an invalid connection, or incompatible lane layouts prevent conversion.
+			</description>
+		</method>
+		<method name="convert_road_to_intersection">
+			<return type="PLATEAURnIntersection" />
+			<param index="0" name="road" type="PLATEAURnRoad" />
+			<param index="1" name="build_tracks" type="bool" default="true" />
+			<description>
+				Replace a road in this model with a junction of the same ID. Keep lane geometry and sidewalks for restoration. Return null for invalid links, loops, or adjacent junctions.
+			</description>
+		</method>
+		<method name="merge_road_groups">
+			<return type="int" />
+			<description>
+				Merge continuous groups with matching lane directions, attributes and endpoints. Return the number of absorbed roads. The surviving road retains all contributing IDs through [method PLATEAURnRoadBase.get_gml_ids].
+			</description>
+		</method>
+		<method name="split_lanes_by_width">
+			<return type="int" />
+			<param index="0" name="width" type="float" />
+			<param index="1" name="rebuild_tracks" type="bool" default="true" />
+			<description>
+				Return the number of roads split. Use the narrowest section per lane in a continuous group. Single lanes become bidirectional when split. Skip invalid or cyclic groups and groups exceeding 64 lanes. If [param rebuild_tracks] is false, call [method PLATEAURnIntersection.build_tracks] for affected junctions before routing.
+			</description>
+		</method>
 		<method name="add_road">
 			<return type="void" />
 			<param index="0" name="road" type="PLATEAURnRoad" />
@@ -106,35 +135,6 @@
 			<return type="PLATEAURnIntersectionEdge[]" />
 			<description>
 				Collect all intersection edges.
-			</description>
-		</method>
-		<method name="convert_road_to_intersection">
-			<return type="PLATEAURnIntersection" />
-			<param index="0" name="road" type="PLATEAURnRoad" />
-			<param index="1" name="build_tracks" type="bool" default="true" />
-			<description>
-				Convert a road to an intersection.
-			</description>
-		</method>
-		<method name="convert_intersection_to_road">
-			<return type="PLATEAURnRoad" />
-			<param index="0" name="intersection" type="PLATEAURnIntersection" />
-			<description>
-				Convert an intersection to a road.
-			</description>
-		</method>
-		<method name="merge_road_groups">
-			<return type="void" />
-			<description>
-				Merge connected road groups.
-			</description>
-		</method>
-		<method name="split_lanes_by_width">
-			<return type="void" />
-			<param index="0" name="width" type="float" />
-			<param index="1" name="rebuild_tracks" type="bool" default="true" />
-			<description>
-				Split lanes wider than specified width.
 			</description>
 		</method>
 		<method name="check" qualifiers="const">

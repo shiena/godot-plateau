@@ -12,6 +12,17 @@
   <a href="./README.ja.md">日本語版 README</a>
 </p>
 
+## Release packages
+
+Choose one ZIP from [GitHub Releases](https://github.com/shiena/godot-plateau/releases).
+
+| ZIP | Usage |
+| --- | --- |
+| `godot-plateau-vX.Y.Z.zip` | Add-on only. Copy `godot-plateau/addons/plateau/` into your existing project at `res://addons/plateau/` and enable PLATEAU SDK in Project Settings → Plugins. |
+| `godot-plateau-demo-vX.Y.Z.zip` | Editable project with the same add-on and all samples. Extract the archive, open its `project.godot` in Godot 4.8 and press F5 after the first import to start the offline Nishi-Shinjuku walk. |
+
+Only the demo includes the characters and their textures. See the [asset credits and licenses](project/samples/street_walk/CREDITS.md).
+
 ## Features
 
 - Load CityGML files
@@ -22,6 +33,7 @@
 - PBR material support (Metallic/Roughness/Emission)
 - Smooth shading with auto-generated normals
 - Attribute information access (GML ID, CityObjectType, attributes)
+- [Japanese and English labels for building and road codes](docs/localization.ja.md) with support for custom Godot translations
 - Raycast-based CityObject identification via UV coordinates
 - Dynamic tile loading based on camera distance
 - Road network data structures (lanes, intersections, sidewalks)
@@ -218,25 +230,27 @@ for gml_transform in city_model.get_gml_transforms():
 Root container for road network data including roads, intersections, and sidewalks.
 
 ```gdscript
-var model = PLATEAURnModel.new()
-
-# Add roads and intersections
-var road = PLATEAURnRoad.new()
-model.add_road(road)
-
-var intersection = PLATEAURnIntersection.new()
-model.add_intersection(intersection)
-
-# Build from mesh data (road package)
-var model2 = PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
-
-# Generate visualization mesh
-var mesh = model.generate_mesh()
+var model := PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
+model.split_lanes_by_width(3.0)
+model.merge_road_groups()
+for road in model.get_roads():
+    print(road.get_gml_ids())
+var mesh := model.generate_mesh()
 ```
+
+Open **PLATEAU → Edit Roads** in a 3D scene. Create a layer from selected LOD1 roads or CityGML files, select a surface and drag its boundary points. Save the scene to keep edits. See the [illustrated guide in Japanese](docs/road-editor.ja.md).
+
+See the [road editing tests](project/tests/road_edit.gd) for lane, sidewalk and junction examples.
 
 ## Samples
 
 The `project/samples/` directory contains example scenes demonstrating SDK features.
+
+### Walk through Nishi-Shinjuku
+
+Open [street_walk.tscn](project/samples/street_walk/street_walk.tscn) in Godot 4.8. Press **F6** to follow Gobot on a continuous 1 km loop through Nishi-Shinjuku, Tokyo. Press **S** to switch between Gobot and Sophia. Press **Tab** to hide or show the landmark panel, building outline and controls. The camera faces the character by default. Press **Space** to toggle between walking and running, **P** to pause or resume, and **C** to change views. Press **L** or click the language button at the bottom to switch landmark details and controls between Japanese and English. The panel shows nearby landmarks and highlights the selected building with a cyan outline. The sample includes a converted city block and runs offline. See [feature highlighting](docs/landmarks.ja.md) for an example of selecting a GML ID in a merged mesh.
+
+The demo includes GDQuest’s Gobot and Sophia models in `project/samples/street_walk/`. The add-on package excludes both characters. The models and their textures use **CC BY-NC-SA 4.0 (noncommercial)**. See the [asset credits](project/samples/street_walk/CREDITS.md) and [demo guide in Japanese](docs/street-walk.ja.md).
 
 ### Attributes Display Sample (`attributes_display_sample.tscn`)
 Demonstrates how to display CityObject attributes when clicking on buildings.
@@ -297,19 +311,13 @@ An editor tool for importing CityGML into your project and exporting to external
 
 #### Import to Project
 
-Import CityGML files as `.tscn` scenes into your Godot project.
+1. Click **Import CityGML...** in the PLATEAU dock and select a file.
+2. Set the coordinate system, granularity and LOD range in PLATEAU Converter.
+3. Choose **開いているシーンに追加** to add the model to the open scene. To create a separate scene, choose a folder and click **Import to Project**.
 
-- **Scene Structure**: Creates `PLATEAUInstancedCityModel` as root node
-- **Mesh Resources**: Saves meshes as separate `.res` files for better performance
-- **Texture Handling**: Copies textures from external PLATEAU dataset to project folder
-- **LOD Auto-Switch**: Optional distance-based LOD switching using `visibility_range`
+Single scenes use a `PLATEAUInstancedCityModel` root. The converter stores meshes with their textures in a new `meshes_*` folder and checks the saved scene before replacing the previous entry. Reimport the source CityGML to recover metadata missing from earlier imports.
 
-Usage:
-1. Click "Import GML..." to select a CityGML file
-2. Configure import options (LOD range, granularity, textures)
-3. Enable "LOD auto-switch" if you want distance-based LOD switching
-4. Click "Import to Project" and select output folder
-5. The scene is saved as `.tscn` with mesh resources in a `meshes/` subfolder
+Use `model.get_projected_center(zone, axes, scale)` for mesh origins. To change granularity, call `converter.convert(model, options, target)` with a loaded city model. The result includes the LOD hierarchy. Run `python run_godot_tests.py <godot-console-path>` from the repository root to test the extension.
 
 #### Export to File
 
@@ -325,11 +333,13 @@ Usage:
 
 ## Building
 
+The project pins [godot-cpp 10.0.1-stable](https://github.com/godotengine/godot-cpp/releases/tag/10.0.1-stable). After pulling updates into an existing checkout, run `git submodule update --init godot-cpp`. Both SCons and CMake target the Godot 4.5 API by default to match the add-on’s minimum engine version.
+
 ### Requirements
 
 - Python 3.8+
 - SCons 4.0+
-- CMake 3.17+
+- CMake 3.25+
 - Visual Studio 2022 (Windows) / Ninja + Xcode (macOS)
 - Git
 
@@ -401,7 +411,7 @@ scons platform=linux target=template_release use_clang=yes
 #### Android Build Requirements
 
 - `ANDROID_HOME` or `ANDROID_SDK_ROOT` environment variable set to Android SDK path
-- Android NDK installed (default version: 23.1.7779620)
+- Android NDK installed (default version: 28.1.13356709)
 - Ninja build tool
 
 ```bash
@@ -426,18 +436,18 @@ cd godot-plateau
 #### 2. Build libplateau (first time only)
 
 ```bash
-cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DCMAKE_BUILD_TYPE:STRING="Release" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
-cmake --build build/windows/libplateau --config Release
+cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DPLATEAU_USE_HTTP=OFF -DCMAKE_BUILD_TYPE:STRING="RelWithDebInfo" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
+cmake --build build/windows/libplateau --config RelWithDebInfo --target plateau_combined
 ```
 
 #### 3. Build godot-plateau
 
 ```bash
-cmake -S . -B build -G "Visual Studio 17 2022"
+cmake -S . -B build -G "Visual Studio 17 2022" -DGODOTCPP_TARGET=template_debug
 cmake --build build --config Release
 ```
 
-The built DLL will be copied to `bin/windows/` and `project/bin/windows/`.
+The built DLL will be copied to `build/bin/windows/` and `project/addons/plateau/windows/`.
 
 ## Project Structure
 

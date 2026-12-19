@@ -59,6 +59,7 @@ func _ready() -> void:
 
 	# Setup importer
 	importer = PLATEAUImporter.new()
+	add_child(importer)
 
 	_log("PLATEAU SDK API Sample ready.")
 	_log("Click 'Import GML' to load a CityGML file.")
@@ -158,7 +159,7 @@ func _on_load_completed(success: bool) -> void:
 	_log("Load completed successfully")
 
 	# Update geo reference with center point
-	var center = city_model.get_center_point(zone_id)
+	var center = city_model.get_projected_center(zone_id)
 	pending_geo_reference.reference_point = center
 	pending_options.reference_point = center
 
@@ -301,25 +302,22 @@ func _convert_granularity(target_granularity: int) -> void:
 	var converter = PLATEAUGranularityConverter.new()
 	converter.grid_count = 1
 
-	# Detect current granularity
-	var typed_array: Array[PLATEAUMeshData] = []
-	for md in current_mesh_data:
-		typed_array.append(md)
-
-	var current_granularity = PLATEAUGranularityConverter.detect_granularity(typed_array)
-	_log("Current granularity (detected): " + granularity_names[current_granularity])
-
 	var start_time = Time.get_ticks_msec()
-	var converted = converter.convert(typed_array, target_granularity)
+	var converted: Array[PLATEAUMeshData] = []
+	converted = converter.convert(city_model, pending_options, target_granularity)
+	if converted.is_empty():
+		_hide_loading()
+		return
+	var flat := PLATEAUUtils.flatten_mesh_data(converted)
 	var convert_time = Time.get_ticks_msec() - start_time
 
 	_log("Convert time: " + str(convert_time) + " ms")
 	_log("Before: " + str(current_mesh_data.size()) + " meshes")
-	_log("After: " + str(converted.size()) + " meshes")
+	_log("After: " + str(flat.size()) + " meshes")
 
 	# Update current mesh data
 	_clear_meshes()
-	current_mesh_data = Array(converted)
+	current_mesh_data = flat
 
 	# Update options with new granularity
 	if pending_options != null:

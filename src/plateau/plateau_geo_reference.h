@@ -39,7 +39,11 @@ public:
 
     // Coordinate conversion methods
     Vector3 project(const Vector3 &lat_lon_height) const;
+    PackedFloat64Array unproject_wgs84(const Vector3 &xyz) const;
     Vector3 unproject(const Vector3 &xyz) const;
+
+    PackedVector2Array map_uvs(const PackedVector3Array &points, const Transform3D &transform,
+        double south, double west, double north, double east) const;
 
     // Internal access for other PLATEAU classes
     plateau::geometry::GeoReference *get_native() const { return geo_reference_.get(); }

@@ -1,12 +1,14 @@
 #include "plateau_basemap.h"
 #include "plateau_platform.h"
-#include "plateau_parallel.h"
+#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/os.hpp>
-#include <mutex>
+#include <climits>
+#include <unordered_map>
+#include <vector>
 
 using namespace godot;
 
@@ -490,118 +492,96 @@ TypedArray<PLATEAUVectorTile> PLATEAUVectorTileDownloader::download_all() {
     return result;
 }
 
+namespace {
+
+struct TileImage {
+    Ref<PLATEAUVectorTile> tile;
+    Vector2i position;
+    Ref<Image> image;
+
+    static void load(void *data, uint32_t index) {
+        auto &item = static_cast<TileImage *>(data)[index];
+        item.image = item.tile->load_image();
+    }
+};
+
+void load_tile_images(std::vector<TileImage> &images) {
+    auto *pool = WorkerThreadPool::get_singleton();
+    if (images.size() > 1 && pool) {
+        auto group = pool->add_native_group_task(TileImage::load, images.data(),
+                static_cast<int>(images.size()), -1, false, "PLATEAU map images");
+        if (group != WorkerThreadPool::INVALID_TASK_ID) {
+            pool->wait_for_group_task_completion(group);
+            return;
+        }
+    }
+    for (auto &item : images) {
+        item.image = item.tile->load_image();
+    }
+}
+
+} // namespace
+
 Ref<ImageTexture> PLATEAUVectorTileDownloader::create_combined_texture(const TypedArray<PLATEAUVectorTile> &tiles) {
-    if (tiles.is_empty()) {
-        return Ref<ImageTexture>();
-    }
+    int min_col = INT_MAX, max_col = INT_MIN;
+    int min_row = INT_MAX, max_row = INT_MIN;
+    std::vector<TileImage> images;
+    std::unordered_map<PLATEAUVectorTile *, size_t> indices;
+    std::vector<size_t> order;
 
-    int tile_count = tiles.size();
-
-    // Find min/max column and row using parallel reduction
-    struct MinMax {
-        int min_col = INT_MAX, max_col = INT_MIN;
-        int min_row = INT_MAX, max_row = INT_MIN;
-    };
-
-    MinMax bounds;
-    std::mutex bounds_mutex;
-
-    plateau_parallel::parallel_for(0, static_cast<size_t>(tile_count), [&](size_t i) {
+    // Read the Godot array and coordinates on the caller thread. Missing
+    // downloads still contribute to the bounds of the gray background.
+    for (int i = 0; i < tiles.size(); ++i) {
         Ref<PLATEAUVectorTile> tile = tiles[i];
-        if (tile.is_null() || tile->get_coordinate().is_null()) return;
+        if (tile.is_null()) continue;
+        auto coord = tile->get_coordinate();
+        if (coord.is_null()) continue;
+        Vector2i pos(coord->get_column(), coord->get_row());
+        min_col = Math::min(min_col, pos.x);
+        max_col = Math::max(max_col, pos.x);
+        min_row = Math::min(min_row, pos.y);
+        max_row = Math::max(max_row, pos.y);
+        if (!tile->is_success()) continue;
 
-        Ref<PLATEAUTileCoordinate> coord = tile->get_coordinate();
-        int col = coord->get_column();
-        int row = coord->get_row();
-
-        std::lock_guard<std::mutex> lock(bounds_mutex);
-        bounds.min_col = Math::min(bounds.min_col, col);
-        bounds.max_col = Math::max(bounds.max_col, col);
-        bounds.min_row = Math::min(bounds.min_row, row);
-        bounds.max_row = Math::max(bounds.max_row, row);
-    }, 10);  // Small min_chunk since this is quick per item
-
-    if (bounds.min_col > bounds.max_col || bounds.min_row > bounds.max_row) {
-        return Ref<ImageTexture>();
+        // Repeated references share a mutable image cache. Load once but
+        // preserve every placement, including overlaps, in the input order.
+        auto entry = indices.emplace(tile.ptr(), images.size());
+        if (entry.second) {
+            images.push_back({tile, pos, Ref<Image>()});
+        }
+        order.push_back(entry.first->second);
     }
+    if (min_col > max_col || min_row > max_row) return {};
 
-    int min_col = bounds.min_col;
-    int max_col = bounds.max_col;
-    int min_row = bounds.min_row;
-    int max_row = bounds.max_row;
-
-    int cols = max_col - min_col + 1;
-    int rows = max_row - min_row + 1;
-
-    // Load first successful tile to get tile size
-    int tile_width = 256;
-    int tile_height = 256;
+    load_tile_images(images);
+    Vector2i size(256, 256);
     Image::Format format = Image::FORMAT_RGBA8;
-
-    for (int i = 0; i < tile_count; i++) {
-        Ref<PLATEAUVectorTile> tile = tiles[i];
-        if (tile.is_valid() && tile->is_success()) {
-            Ref<Image> img = tile->load_image();
-            if (img.is_valid()) {
-                tile_width = img->get_width();
-                tile_height = img->get_height();
-                format = img->get_format();
-                break;
-            }
+    for (const auto &item : images) {
+        if (item.image.is_valid()) {
+            size = item.image->get_size();
+            format = item.image->get_format();
+            break;
         }
     }
 
-    // Create combined image
-    int combined_width = cols * tile_width;
-    int combined_height = rows * tile_height;
+    const int64_t width = (int64_t(max_col) - min_col + 1) * size.x;
+    const int64_t height = (int64_t(max_row) - min_row + 1) * size.y;
+    if (width > Image::MAX_WIDTH || height > Image::MAX_HEIGHT) return {};
+    auto combined = Image::create_empty(static_cast<int>(width), static_cast<int>(height), false, format);
+    if (combined.is_null() || combined->is_empty()) return {};
+    combined->fill(Color(0.5, 0.5, 0.5, 1.0));
 
-    Ref<Image> combined = Image::create_empty(combined_width, combined_height, false, format);
-    if (combined.is_null()) {
-        UtilityFunctions::printerr("PLATEAUVectorTileDownloader: Failed to create combined image");
-        return Ref<ImageTexture>();
-    }
-    combined->fill(Color(0.5, 0.5, 0.5, 1.0)); // Gray background for missing tiles
-
-    // Pre-load and convert all tile images in parallel
-    // Store results for serial blit (blit_rect may not be thread-safe)
-    struct TileData {
-        Ref<Image> image;
-        int x = 0;
-        int y = 0;
-        bool valid = false;
-    };
-    std::vector<TileData> tile_data(tile_count);
-
-    plateau_parallel::parallel_for(0, static_cast<size_t>(tile_count), [&](size_t i) {
-        Ref<PLATEAUVectorTile> tile = tiles[i];
-        if (tile.is_null() || !tile->is_success() || tile->get_coordinate().is_null()) return;
-
-        Ref<Image> tile_img = tile->load_image();
-        if (tile_img.is_null()) return;
-
-        // Convert format if needed (this is the expensive operation)
-        if (tile_img->get_format() != format) {
-            // Create a copy to avoid modifying cached image
-            tile_img = tile_img->duplicate();
-            tile_img->convert(format);
+    // Convert private copies and blit only after all loads have completed.
+    for (size_t index : order) {
+        auto &item = images[index];
+        if (item.image.is_null()) continue;
+        if (item.image->get_format() != format) {
+            item.image = item.image->duplicate();
+            item.image->convert(format);
         }
-
-        Ref<PLATEAUTileCoordinate> coord = tile->get_coordinate();
-        tile_data[i].image = tile_img;
-        tile_data[i].x = (coord->get_column() - min_col) * tile_width;
-        tile_data[i].y = (coord->get_row() - min_row) * tile_height;
-        tile_data[i].valid = true;
-    }, 1);  // Process each tile in parallel (disk I/O bound)
-
-    // Serial blit to combined image (ensure thread safety)
-    for (int i = 0; i < tile_count; i++) {
-        if (tile_data[i].valid) {
-            combined->blit_rect(tile_data[i].image,
-                               Rect2i(0, 0, tile_width, tile_height),
-                               Vector2i(tile_data[i].x, tile_data[i].y));
-        }
+        const auto offset = (item.position - Vector2i(min_col, min_row)) * size;
+        combined->blit_rect(item.image, Rect2i(Vector2i(), size), offset);
     }
-
     return ImageTexture::create_from_image(combined);
 }
 

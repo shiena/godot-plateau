@@ -9,6 +9,17 @@
   国土交通省が提供する3D都市モデル（CityGML）をGodotで利用できます。
 </p>
 
+## リリース版を使う
+
+[GitHub Releases](https://github.com/shiena/godot-plateau/releases)で、用途に合わせてZIPを1つ選びます。
+
+| ZIP | 使い方 |
+| --- | --- |
+| `godot-plateau-vX.Y.Z.zip` | アドオン単体です。展開した `godot-plateau/addons/plateau/` を既存のプロジェクトの `res://addons/plateau/` にコピーし、［プロジェクト設定］の［プラグイン］でPLATEAU SDKを有効にします。 |
+| `godot-plateau-demo-vX.Y.Z.zip` | 同じアドオンと全サンプルを含む編集用プロジェクトです。展開したフォルダーの `project.godot` をGodot 4.8で開き、初回インポート後にF5を押すと西新宿の歩行デモが始まります。 |
+
+キャラクターとその画像はデモ版だけに含まれます。[素材の利用条件](project/samples/street_walk/CREDITS.md)を確認してください。
+
 ## 機能
 
 - CityGMLファイルの読み込み
@@ -19,9 +30,12 @@
 - PBRマテリアル対応（Metallic/Roughness/Emission）
 - スムーズシェーディング（法線自動生成）
 - 属性情報アクセス（GML ID、CityObjectType、属性）
+- [建物と道路の属性コードを日英で表示](docs/localization.ja.md)（独自辞書も追加できます）
 - UV座標によるRaycastベースのCityObject識別
 - カメラ距離に基づく動的タイル読み込み
 - 道路ネットワークデータ構造（車線、交差点、歩道）
+- [道路・信号の編集とGeoJSON出力](docs/road-editor.ja.md)
+- [サーバー取り込み、属性別マテリアル、地形変換、FBX出力](docs/parity.ja.md)
 - 日本語表示名付きCityObjectType階層
 - GMLファイルメタデータアクセス（グリッドコード、EPSG、地物タイプ）
 - PLATEAUInstancedCityModelによる構造化された都市モデルインポート
@@ -215,25 +229,27 @@ for gml_transform in city_model.get_gml_transforms():
 道路ネットワークデータのルートコンテナ。道路、交差点、歩道を含む。
 
 ```gdscript
-var model = PLATEAURnModel.new()
-
-# 道路と交差点を追加
-var road = PLATEAURnRoad.new()
-model.add_road(road)
-
-var intersection = PLATEAURnIntersection.new()
-model.add_intersection(intersection)
-
-# メッシュデータから構築（道路パッケージ）
-var model2 = PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
-
-# 可視化メッシュを生成
-var mesh = model.generate_mesh()
+var model := PLATEAURnModel.create_from_mesh_data(road_mesh_data_array)
+model.split_lanes_by_width(3.0)
+model.merge_road_groups()
+for road in model.get_roads():
+    print(road.get_gml_ids())
+var mesh := model.generate_mesh()
 ```
+
+3Dビューでの操作は[Godotで道路を編集する](docs/road-editor.ja.md)を参照してください。
+
+[道路編集APIの使い方と制約](docs/import-migration.ja.md#道路の編集結果を確認する)を参照してください。
 
 ## サンプル
 
 `project/samples/` ディレクトリにSDKの機能を示すサンプルシーンがあります。
+
+### 西新宿の歩行デモ
+
+Godot 4.8で [street_walk.tscn](project/samples/street_walk/street_walk.tscn) を開き、F6を押します。Gobotが[西新宿の約1kmの経路](docs/street-walk.ja.md#周回経路)を自動で周回し、カメラは顔と全身が見える斜め前から追従します。**S** でGobotとSophiaを切り替えられます。**Tab** で建物の案内、輪郭、操作ガイドの表示と非表示を切り替えます。**Space** で歩きとダッシュを切り替え、Pで一時停止と再開、Cで視点変更ができます。**L** または画面下の言語ボタンで、建物の案内と操作ガイドを日本語と英語で切り替えられます。右上に建物の名称や町名などを表示し、対象の建物を水色の輪郭で示します。[地物のハイライト](docs/landmarks.ja.md)はSDKからも利用できます。街区は変換済みで、追加のダウンロードは不要です。
+
+GDQuestのGobotとSophiaはデモ専用の `project/samples/street_walk/` に同梱しています。配布用アドオンには含まれません。モデルと画像には **CC BY-NC-SA 4.0（非商用）** が適用されます。[操作方法とデータの出典](docs/street-walk.ja.md)、[素材の利用条件](project/samples/street_walk/CREDITS.md)を確認してください。
 
 ### 属性表示サンプル (`attributes_display_sample.tscn`)
 建物クリック時に属性情報を表示する方法を示します。
@@ -286,6 +302,8 @@ PLATEAU SDKの主要APIを示します（データセットフォルダ選択版
 
 ## エディタプラグイン
 
+大規模な地域を取り込むには[区画ごとの変換、表示、配布の手順](docs/tiles.ja.md)を参照してください。
+
 ### PLATEAU Converter
 
 CityGMLをプロジェクトにインポートしたり、外部フォーマットにエクスポートするためのエディタツールです。
@@ -294,19 +312,14 @@ CityGMLをプロジェクトにインポートしたり、外部フォーマッ�
 
 #### Import to Project（プロジェクトへインポート）
 
-CityGMLファイルを `.tscn` シーンとしてGodotプロジェクトにインポートします。
+1. PLATEAUドックで［Import CityGML...］をクリックします。
+2. CityGMLファイルを選択します。
+3. PLATEAU Converterで座標系、粒度、LOD範囲を指定します。
+4. ［開いているシーンに追加］をクリックします。別のシーンとして保存する場合は、出力フォルダを選択して［Import to Project］をクリックします。
 
-- **シーン構造**: `PLATEAUInstancedCityModel` をルートノードとして作成
-- **メッシュリソース**: パフォーマンス向上のため、メッシュを個別の `.res` ファイルとして保存
-- **テクスチャ処理**: 外部PLATEAUデータセットからプロジェクトフォルダにテクスチャをコピー
-- **LOD自動切り替え**: `visibility_range` を使用した距離ベースのLOD切り替え（オプション）
+単一シーンでは、ルートに `PLATEAUInstancedCityModel` を使用します。メッシュとテクスチャは `meshes_*` フォルダ内の `.res` に保存します。変換ごとにフォルダを分けます。保存結果を読み直して検証した後に `.tscn` を差し替えます。
 
-使い方:
-1. 「Import GML...」をクリックしてCityGMLファイルを選択
-2. インポートオプション（LOD範囲、粒度、テクスチャ）を設定
-3. 距離ベースのLOD切り替えが必要な場合は「LOD自動切り替え」を有効化
-4. 「Import to Project」をクリックして出力フォルダを選択
-5. シーンは `.tscn` として保存され、メッシュリソースは `meshes/` サブフォルダに配置
+地物のIDと属性はシーン内に保存します。旧版で保存済みのシーンに属性がない場合は、元のCityGMLから再変換します。[APIの移行手順](docs/import-migration.ja.md)も参照してください。
 
 #### Export to File（ファイルへエクスポート）
 
@@ -322,11 +335,13 @@ CityGMLファイルを `.tscn` シーンとしてGodotプロジェクトにイ�
 
 ## ビルド方法
 
+[godot-cpp 10.0.1-stable](https://github.com/godotengine/godot-cpp/releases/tag/10.0.1-stable) を使用します。既存の作業環境で更新した場合は `git submodule update --init godot-cpp` を実行します。アドオンの最低対応バージョンに合わせ、SConsとCMakeは既定でGodot 4.5のAPIを使います。
+
 ### 必要条件
 
 - Python 3.8以上
 - SCons 4.0以上
-- CMake 3.17以上
+- CMake 3.25以上
 - Visual Studio 2022 (Windows) / Ninja + Xcode (macOS)
 - Git
 
@@ -398,7 +413,7 @@ scons platform=linux target=template_release use_clang=yes
 #### Androidビルド要件
 
 - `ANDROID_HOME`または`ANDROID_SDK_ROOT`環境変数にAndroid SDKパスを設定
-- Android NDKがインストール済み（デフォルトバージョン: 23.1.7779620）
+- Android NDKがインストール済み（デフォルトバージョン: 28.1.13356709）
 - Ninjaビルドツール
 
 ```bash
@@ -423,18 +438,18 @@ cd godot-plateau
 #### 2. libplateauのビルド（初回のみ）
 
 ```bash
-cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DCMAKE_BUILD_TYPE:STRING="Release" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
-cmake --build build/windows/libplateau --config Release
+cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DPLATEAU_USE_HTTP=OFF -DCMAKE_BUILD_TYPE:STRING="RelWithDebInfo" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
+cmake --build build/windows/libplateau --config RelWithDebInfo --target plateau_combined
 ```
 
 #### 3. godot-plateauのビルド
 
 ```bash
-cmake -S . -B build -G "Visual Studio 17 2022"
+cmake -S . -B build -G "Visual Studio 17 2022" -DGODOTCPP_TARGET=template_debug
 cmake --build build --config Release
 ```
 
-ビルドされたDLLは `bin/windows/` と `project/bin/windows/` にコピーされます。
+ビルドされたDLLは `build/bin/windows/` と `project/addons/plateau/windows/` にコピーされます。
 
 ## プロジェクト構造
 

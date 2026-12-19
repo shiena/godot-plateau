@@ -4,11 +4,11 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
-#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <vector>
 
-#include <atomic>
+#include "plateau_async_job.h"
 
 #include <citygml/citygml.h>
 #include <citygml/citymodel.h>
@@ -126,6 +126,14 @@ public:
     // Get GML ID from UV4 coordinates (for raycast hit lookup)
     String get_gml_id_from_uv(const Vector2 &uv) const;
 
+    // Export CityObjectList as a serializable Dictionary {Vector2i(primary, atomic): gml_id}
+    // Used to bake the index->gml_id mapping into node metadata so it survives .scn save/load
+    Dictionary get_city_object_index_map() const;
+
+    // Additional features in a merged mesh, indexed by GML ID.
+    void set_features(const Dictionary &features) { features_ = features; }
+    Dictionary get_features() const { return features_; }
+
     // Texture paths for each surface (for export)
     void set_texture_paths(const PackedStringArray &paths);
     PackedStringArray get_texture_paths() const;
@@ -146,6 +154,7 @@ private:
     String gml_id_;
     int64_t city_object_type_;
     Dictionary attributes_;
+    Dictionary features_;
     plateau::polygonMesh::CityObjectList city_object_list_;
 
     // Texture paths for each surface (for export)
@@ -172,8 +181,8 @@ public:
     // Extract meshes with given options
     TypedArray<PLATEAUMeshData> extract_meshes(const Ref<PLATEAUMeshExtractOptions> &options);
 
-    // Get center point of the city model
-    Vector3 get_center_point(int coordinate_zone_id) const;
+    Vector3 get_source_center() const;
+    Vector3 get_projected_center(int zone, int axes = 3, float scale = 1.0f) const;
 
     // Phase 1: Get CityObject by GML ID
     Dictionary get_city_object_attributes(const String &gml_id) const;
@@ -183,6 +192,11 @@ public:
 
     // Async API - load/extract in background thread
     void load_async(const String &gml_path);
+    Array index_meshes(const Ref<PLATEAUMeshExtractOptions> &options);
+    TypedArray<PLATEAUMeshData> convert_mesh_batch(const PackedInt32Array &indices);
+    void clear_mesh_index();
+    bool has_mesh_index() const { return indexed_model_ != nullptr; }
+
     void extract_meshes_async(const Ref<PLATEAUMeshExtractOptions> &options);
     bool is_processing() const;
 
@@ -195,20 +209,31 @@ protected:
 
 private:
     std::shared_ptr<const citygml::CityModel> city_model_;
+    struct AttributeCode {
+        String attribute;
+        String code_space;
+        String code;
+    };
+    struct FeatureMetadata {
+        String name;
+        std::vector<AttributeCode> codes;
+    };
+    HashMap<String, FeatureMetadata> feature_metadata_;
+    void read_feature_metadata(const String &path);
     String gml_path_;
     bool is_loaded_;
+    int source_epsg_ = plateau::geometry::CoordinateReferenceFactory::default_epsg;
     int log_level_ = LOG_LEVEL_WARNING;  // Default: show warnings and errors
 
     // Async processing state
-    std::atomic<bool> is_processing_{false};
-    String pending_gml_path_;
-    Ref<PLATEAUMeshExtractOptions> pending_options_;
+    PLATEAUAsyncJob async_job_;
+    plateau::polygonMesh::MeshExtractOptions pending_options_;
     std::shared_ptr<plateau::polygonMesh::Model> pending_model_;
 
-    // Async worker functions (called from WorkerThreadPool)
-    void _load_thread_func();
-    void _extract_model_thread_func();  // Stage 1: Extract libplateau Model (worker thread)
-    void _finalize_meshes_on_main_thread();  // Stage 2: Create Godot resources (main thread)
+    void _load_thread_func(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job, String path);
+    void _finish_load(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job);
+    void _extract_model_thread_func(Ref<PLATEAUCityModel> self);
+    void _finalize_meshes_on_main_thread(Ref<PLATEAUCityModel> self);
 
     // Texture cache to avoid reloading same textures
     mutable HashMap<String, Ref<ImageTexture>> texture_cache_;
@@ -216,9 +241,16 @@ private:
     // Material cache to share identical materials across submeshes (reduces RID count)
     mutable HashMap<String, Ref<StandardMaterial3D>> material_cache_;
 
+    friend class PLATEAUGranularityConverter;
+    TypedArray<PLATEAUMeshData> extract_native(plateau::polygonMesh::MeshExtractOptions options, bool by_material);
+
+    // Native source geometry is retained for one GML. No Godot resources live in this index.
+    std::shared_ptr<plateau::polygonMesh::Model> indexed_model_;
+    std::vector<std::pair<size_t, size_t>> indexed_nodes_;
+
     // Helper methods for mesh conversion
-    Ref<PLATEAUMeshData> convert_node(const plateau::polygonMesh::Node &node);
-    Ref<ArrayMesh> convert_mesh(const plateau::polygonMesh::Mesh &mesh, plateau::polygonMesh::CityObjectList &out_city_object_list, PackedStringArray &out_texture_paths);
+    Ref<PLATEAUMeshData> convert_node(const plateau::polygonMesh::Node &node, size_t surface_offset = 0);
+    Ref<ArrayMesh> convert_mesh(const plateau::polygonMesh::Mesh &mesh, plateau::polygonMesh::CityObjectList &out_city_object_list, PackedStringArray &out_texture_paths, size_t surface_offset);
     Ref<StandardMaterial3D> create_material(const plateau::polygonMesh::SubMesh &sub_mesh);
 
     // Compute flat normals for mesh
@@ -228,6 +260,7 @@ private:
     Ref<ImageTexture> load_texture_cached(const String &texture_path) const;
 
     // Phase 1: Helper to convert citygml attributes to Godot Dictionary
+    Dictionary feature_attributes(const citygml::CityObject &object) const;
     static Dictionary convert_attributes(const citygml::AttributesMap &attrs);
     static Variant convert_attribute_value(const citygml::AttributeValue &value);
 };

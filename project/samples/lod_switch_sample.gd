@@ -105,7 +105,7 @@ func _import_gml(path: String) -> void:
 	# 全LODを含めて抽出 (LOD0-3)
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.mesh_granularity = 1  # Primary
 	options.export_appearance = true
 	options.min_lod = 0
@@ -122,6 +122,7 @@ func _import_gml(path: String) -> void:
 
 	# PLATEAUImporterでシーン作成
 	var importer = PLATEAUImporter.new()
+	importer.show_only_max_lod = false
 	var typed_data: Array[PLATEAUMeshData] = []
 	for md in mesh_data:
 		typed_data.append(md)
@@ -133,11 +134,14 @@ func _import_gml(path: String) -> void:
 		options,
 		path
 	)
+	importer.free()
+	current_lod = -1
 
 	if city_model_root == null:
 		_log("[color=red]ERROR: Failed to create scene[/color]")
 		return
 
+	city_model_root.lod_auto_switch_enabled = false
 	add_child(city_model_root)
 
 	# LODノードを収集
@@ -145,6 +149,8 @@ func _import_gml(path: String) -> void:
 
 	# 利用可能なLODを表示
 	var available_lods = lod_nodes.keys()
+	if available_lods.is_empty():
+		return
 	available_lods.sort()
 	_log("Available LODs: " + str(available_lods))
 
@@ -178,12 +184,8 @@ func _set_lod(target_lod: int) -> void:
 		var available = lod_nodes.keys()
 		if available.is_empty():
 			return
-		available.sort()
-		target_lod = available[-1]  # 最高LOD
-		for lod in available:
-			if lod >= target_lod:
-				target_lod = lod
-				break
+		available.sort_custom(func(a, b): return absi(a - target_lod) < absi(b - target_lod))
+		target_lod = available[0]
 
 	if target_lod == current_lod:
 		return

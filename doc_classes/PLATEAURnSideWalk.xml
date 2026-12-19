@@ -9,6 +9,13 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="try_merge_neighbor">
+			<return type="bool" />
+			<param index="0" name="other" type="PLATEAURnSideWalk" />
+			<description>
+				Join a compatible sidewalk at either end if both inner and outer endpoints coincide. Only this sidewalk changes. The caller owns removal of the other sidewalk from any lists.
+			</description>
+		</method>
 		<method name="is_valid" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -31,13 +38,6 @@
 			<return type="void" />
 			<description>
 				Reverse start/end.
-			</description>
-		</method>
-		<method name="try_merge_neighbor" qualifiers="const">
-			<return type="bool" />
-			<param index="0" name="other" type="PLATEAURnSideWalk" />
-			<description>
-				Try to merge with neighbor sidewalk.
 			</description>
 		</method>
 	</methods>

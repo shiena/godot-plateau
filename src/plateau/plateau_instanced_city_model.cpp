@@ -1,5 +1,7 @@
 #include "plateau_instanced_city_model.h"
 #include <godot_cpp/classes/engine.hpp>
+#include <map>
+#include <vector>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 
 using namespace godot;
@@ -194,7 +196,7 @@ TypedArray<Node3D> PLATEAUInstancedCityModel::get_city_objects(Node3D *gml_trans
         Node3D *child = Object::cast_to<Node3D>(children[i].operator Object*());
         if (child && child->get_name() == lod_name) {
             // Found LOD node, get all MeshInstance3D children
-            TypedArray<Node> lod_children = child->get_children();
+            TypedArray<Node> lod_children = child->find_children("*", "MeshInstance3D", true, false);
             for (int j = 0; j < lod_children.size(); j++) {
                 MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(lod_children[j].operator Object*());
                 if (mesh) {
@@ -255,94 +257,63 @@ bool PLATEAUInstancedCityModel::get_lod_disable_in_editor() const {
     return lod_disable_in_editor_;
 }
 
-void PLATEAUInstancedCityModel::apply_lod_to_mesh(MeshInstance3D *mesh, int lod, int max_lod, int min_lod, bool use_lod) {
-    if (!mesh) {
-        return;
+void PLATEAUInstancedCityModel::configure_lods(Node3D *branch, bool dynamic, bool highest_only,
+        float near_distance, float far_distance) {
+    // Group complete primary features, including atomic descendants and surface chunks.
+    using Levels = std::map<int, std::vector<Node3D *>, std::greater<int>>;
+    std::map<String, Levels> groups;
+    for (int i = 0; i < branch->get_child_count(); ++i) {
+        Node *level = branch->get_child(i);
+        const int lod = parse_lod_from_name(level->get_name());
+        if (lod < 0) continue;
+        for (int j = 0; j < level->get_child_count(); ++j) {
+            auto *feature = Object::cast_to<Node3D>(level->get_child(j));
+            if (!feature) continue;
+            String id = feature->get_meta("gml_id", String());
+            const String name = feature->get_name();
+            if (id.is_empty() || name.begins_with("group")) id = name;
+            groups[id][lod].push_back(feature);
+        }
     }
-
-    if (!use_lod) {
-        // Disable LOD: show all meshes
-        mesh->set_visibility_range_begin(0);
-        mesh->set_visibility_range_end(0);
-        return;
-    }
-
-    // Apply visibility ranges based on LOD level
-    if (lod == max_lod) {
-        // Highest LOD: visible from 0 to lod2_distance
-        mesh->set_visibility_range_begin(0);
-        mesh->set_visibility_range_end(lod2_distance_);
-    } else if (lod == min_lod) {
-        // Lowest LOD: visible from lod1_distance to infinity (0)
-        mesh->set_visibility_range_begin(lod1_distance_);
-        mesh->set_visibility_range_end(0);
-    } else {
-        // Middle LODs: visible from lod2_distance to lod1_distance
-        mesh->set_visibility_range_begin(lod2_distance_);
-        mesh->set_visibility_range_end(lod1_distance_);
+    const float first = MAX(near_distance, 0.01f);
+    const float last = MAX(far_distance, first + 0.01f);
+    for (auto &group : groups) {
+        const int count = static_cast<int>(group.second.size());
+        int rank = 0;
+        float begin = 0;
+        for (const auto &level : group.second) {
+            float end = 0;
+            if (dynamic && rank < count - 1) {
+                end = count == 2 ? first : first + (last - first) * rank / (count - 2);
+            }
+            auto apply = [begin, end](MeshInstance3D *mesh) {
+                mesh->set_visibility_range_begin(begin);
+                mesh->set_visibility_range_end(end);
+            };
+            for (auto *feature : level.second) {
+                if (highest_only) feature->set_visible(rank == 0);
+                if (auto *mesh = Object::cast_to<MeshInstance3D>(feature)) apply(mesh);
+                auto children = feature->find_children("*", "MeshInstance3D", true, false);
+                for (int i = 0; i < children.size(); ++i) {
+                    if (auto *child = Object::cast_to<MeshInstance3D>(children[i])) apply(child);
+                }
+            }
+            begin = end;
+            ++rank;
+        }
     }
 }
 
 void PLATEAUInstancedCityModel::apply_lod_settings() {
-    // Determine if LOD should be used
-    bool use_lod = lod_auto_switch_enabled_;
-    if (lod_disable_in_editor_ && Engine::get_singleton()->is_editor_hint()) {
-        use_lod = false;
+    const bool dynamic = lod_auto_switch_enabled_ &&
+            !(lod_disable_in_editor_ && Engine::get_singleton()->is_editor_hint());
+    if (!get_lods(this).is_empty()) {
+        configure_lods(this, dynamic, false, lod2_distance_, lod1_distance_);
+        return;
     }
-
-    // Iterate all GML transforms
-    TypedArray<Node3D> gml_transforms = get_gml_transforms();
-    for (int i = 0; i < gml_transforms.size(); i++) {
-        Node3D *gml_transform = Object::cast_to<Node3D>(gml_transforms[i].operator Object*());
-        if (!gml_transform) {
-            continue;
-        }
-
-        // Get available LODs for this GML
-        PackedInt32Array lods = get_lods(gml_transform);
-        if (lods.size() <= 1) {
-            // Single LOD or no LOD: disable visibility range
-            TypedArray<Node3D> lod_transforms = get_lod_transforms(gml_transform);
-            for (int j = 0; j < lod_transforms.size(); j++) {
-                Node3D *lod_node = Object::cast_to<Node3D>(lod_transforms[j].operator Object*());
-                if (!lod_node) {
-                    continue;
-                }
-                TypedArray<Node> children = lod_node->get_children();
-                for (int k = 0; k < children.size(); k++) {
-                    MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
-                    if (mesh) {
-                        mesh->set_visibility_range_begin(0);
-                        mesh->set_visibility_range_end(0);
-                    }
-                }
-            }
-            continue;
-        }
-
-        // Multiple LODs: apply visibility ranges
-        int max_lod = lods[lods.size() - 1];
-        int min_lod = lods[0];
-
-        TypedArray<Node3D> lod_transforms = get_lod_transforms(gml_transform);
-        for (int j = 0; j < lod_transforms.size(); j++) {
-            Node3D *lod_node = Object::cast_to<Node3D>(lod_transforms[j].operator Object*());
-            if (!lod_node) {
-                continue;
-            }
-
-            int lod = parse_lod_from_name(lod_node->get_name());
-            if (lod < 0) {
-                continue;
-            }
-
-            TypedArray<Node> children = lod_node->get_children();
-            for (int k = 0; k < children.size(); k++) {
-                MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
-                if (mesh) {
-                    apply_lod_to_mesh(mesh, lod, max_lod, min_lod, use_lod);
-                }
-            }
+    for (int i = 0; i < get_child_count(); ++i) {
+        if (auto *branch = Object::cast_to<Node3D>(get_child(i))) {
+            configure_lods(branch, dynamic, false, lod2_distance_, lod1_distance_);
         }
     }
 }
@@ -354,31 +325,10 @@ void PLATEAUInstancedCityModel::_ready() {
 }
 
 void PLATEAUInstancedCityModel::reset_lod_settings() {
-    // Disable all visibility ranges
-    TypedArray<Node3D> gml_transforms = get_gml_transforms();
-    for (int i = 0; i < gml_transforms.size(); i++) {
-        Node3D *gml_transform = Object::cast_to<Node3D>(gml_transforms[i].operator Object*());
-        if (!gml_transform) {
-            continue;
-        }
-
-        TypedArray<Node3D> lod_transforms = get_lod_transforms(gml_transform);
-        for (int j = 0; j < lod_transforms.size(); j++) {
-            Node3D *lod_node = Object::cast_to<Node3D>(lod_transforms[j].operator Object*());
-            if (!lod_node) {
-                continue;
-            }
-
-            TypedArray<Node> children = lod_node->get_children();
-            for (int k = 0; k < children.size(); k++) {
-                MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(children[k].operator Object*());
-                if (mesh) {
-                    mesh->set_visibility_range_begin(0);
-                    mesh->set_visibility_range_end(0);
-                }
-            }
-        }
-    }
+    const bool enabled = lod_auto_switch_enabled_;
+    lod_auto_switch_enabled_ = false;
+    apply_lod_settings();
+    lod_auto_switch_enabled_ = enabled;
 }
 
 void PLATEAUInstancedCityModel::_bind_methods() {
@@ -415,7 +365,7 @@ void PLATEAUInstancedCityModel::_bind_methods() {
 
     ClassDB::bind_method(D_METHOD("set_mesh_granularity", "granularity"), &PLATEAUInstancedCityModel::set_mesh_granularity);
     ClassDB::bind_method(D_METHOD("get_mesh_granularity"), &PLATEAUInstancedCityModel::get_mesh_granularity);
-    ADD_PROPERTY(PropertyInfo(Variant::INT, "mesh_granularity", PROPERTY_HINT_ENUM, "Area,Primary,Atomic"), "set_mesh_granularity", "get_mesh_granularity");
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "mesh_granularity", PROPERTY_HINT_ENUM, "Atomic,Primary,Area"), "set_mesh_granularity", "get_mesh_granularity");
 
     // Computed properties (read-only)
     ClassDB::bind_method(D_METHOD("get_latitude"), &PLATEAUInstancedCityModel::get_latitude);

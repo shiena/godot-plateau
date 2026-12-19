@@ -19,7 +19,7 @@ extends Node3D
 @export var zone_id: int = 9
 
 var city_model: PLATEAUCityModel
-var original_mesh_data: Array[PLATEAUMeshData] = []
+var options := PLATEAUMeshExtractOptions.new()
 var current_granularity: int = 1  # Primary
 
 @onready var camera: Camera3D = $Camera3D
@@ -58,29 +58,13 @@ func _import_gml(path: String) -> void:
 	_log("--- Loading GML ---")
 	_log("File: " + path.get_file())
 
-	# 既存をクリア
-	_clear_meshes()
-
-	# GMLロード
 	if not city_model.load(path):
 		_log("[color=red]ERROR: Failed to load GML[/color]")
 		return
 
-	# Atomic粒度で抽出 (後で変換可能)
-	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
-	options.mesh_granularity = 0  # Atomic
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.export_appearance = true
-
-	var mesh_data = city_model.extract_meshes(options)
-
-	# オリジナルデータを保存
-	original_mesh_data.clear()
-	for root in mesh_data:
-		_flatten_mesh_data(root, original_mesh_data)
-
-	_log("Original meshes (Atomic): " + str(original_mesh_data.size()))
 
 	# Primaryで表示
 	_set_granularity(1)
@@ -97,11 +81,9 @@ func _flatten_mesh_data(mesh_data: PLATEAUMeshData, result: Array[PLATEAUMeshDat
 
 
 func _set_granularity(granularity: int) -> void:
-	if original_mesh_data.is_empty():
+	if not city_model.is_loaded():
 		_log("[color=yellow]Import a GML file first[/color]")
 		return
-
-	_clear_meshes()
 
 	var granularity_names = ["Atomic", "Primary", "Area"]
 	_log("--- Converting to " + granularity_names[granularity] + " ---")
@@ -110,14 +92,13 @@ func _set_granularity(granularity: int) -> void:
 
 	var display_data: Array[PLATEAUMeshData] = []
 
-	if granularity == 0:
-		# Atomicはそのまま
-		display_data = original_mesh_data
-	else:
-		# 粒度変換
-		var converter = PLATEAUGranularityConverter.new()
-		var convert_target = PLATEAUGranularityConverter.CONVERT_GRANULARITY_PRIMARY if granularity == 1 else PLATEAUGranularityConverter.CONVERT_GRANULARITY_AREA
-		display_data = converter.convert(original_mesh_data, convert_target)
+	var converter := PLATEAUGranularityConverter.new()
+	for branch in converter.convert(city_model, options, granularity):
+		_flatten_mesh_data(branch, display_data)
+	if display_data.is_empty():
+		_log("No geometry at requested granularity.")
+		return
+	_clear_meshes()
 
 	var convert_time = Time.get_ticks_msec() - start_time
 

@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="align_lane_borders">
+			<return type="void" />
+			<description>
+				Orient both end borders from left to right in each lane’s direction without changing shared line strings.
+			</description>
+		</method>
 		<method name="add_main_lane">
 			<return type="void" />
 			<param index="0" name="lane" type="PLATEAURnLane" />
@@ -119,12 +125,6 @@
 			<return type="void" />
 			<description>
 				Reverse prev/next and all lanes.
-			</description>
-		</method>
-		<method name="align_lane_borders">
-			<return type="void" />
-			<description>
-				Align lane border directions.
 			</description>
 		</method>
 	</methods>

@@ -1,4 +1,6 @@
 #include "plateau_geo_reference.h"
+#include <godot_cpp/core/math.hpp>
+#include <cmath>
 
 using namespace godot;
 using namespace plateau::geometry;
@@ -60,6 +62,16 @@ Vector3 PLATEAUGeoReference::project(const Vector3 &lat_lon_height) const {
     return Vector3(result.x, result.y, result.z);
 }
 
+PackedFloat64Array PLATEAUGeoReference::unproject_wgs84(const Vector3 &xyz) const {
+    PackedFloat64Array result;
+    if (!geo_reference_) return result;
+    const auto point = geo_reference_->unproject(TVec3d(xyz.x, xyz.y, xyz.z));
+    result.append(point.longitude);
+    result.append(point.latitude);
+    result.append(point.height);
+    return result;
+}
+
 Vector3 PLATEAUGeoReference::unproject(const Vector3 &xyz) const {
     if (!geo_reference_) {
         return Vector3();
@@ -68,6 +80,25 @@ Vector3 PLATEAUGeoReference::unproject(const Vector3 &xyz) const {
     TVec3d point(xyz.x, xyz.y, xyz.z);
     GeoCoordinate result = geo_reference_->unproject(point);
     return Vector3(result.latitude, result.longitude, result.height);
+}
+
+PackedVector2Array PLATEAUGeoReference::map_uvs(const PackedVector3Array &points, const Transform3D &transform,
+        double south, double west, double north, double east) const {
+    PackedVector2Array result;
+    auto mercator = [](double lat) {
+        return std::asinh(std::tan(Math::deg_to_rad(CLAMP(lat, -85.05112878, 85.05112878))));
+    };
+    const double top = mercator(north);
+    const double height = top - mercator(south);
+    ERR_FAIL_COND_V(!geo_reference_ || height <= 0 || east <= west, result);
+    result.resize(points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        const auto p = transform.xform(points[i]);
+        const auto geo = geo_reference_->unproject(TVec3d(p.x, p.y, p.z));
+        // North maps to the top row of a Godot image.
+        result.set(i, Vector2((geo.longitude - west) / (east - west), (top - mercator(geo.latitude)) / height));
+    }
+    return result;
 }
 
 void PLATEAUGeoReference::update_native() {
@@ -103,8 +134,11 @@ void PLATEAUGeoReference::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_coordinate_system"), &PLATEAUGeoReference::get_coordinate_system);
     ADD_PROPERTY(PropertyInfo(Variant::INT, "coordinate_system", PROPERTY_HINT_ENUM, "ENU,WUN,ESU,EUN"), "set_coordinate_system", "get_coordinate_system");
 
+    ClassDB::bind_method(D_METHOD("map_uvs", "points", "transform", "south", "west", "north", "east"), &PLATEAUGeoReference::map_uvs);
+
     // Conversion methods
     ClassDB::bind_method(D_METHOD("project", "lat_lon_height"), &PLATEAUGeoReference::project);
+    ClassDB::bind_method(D_METHOD("unproject_wgs84", "xyz"), &PLATEAUGeoReference::unproject_wgs84);
     ClassDB::bind_method(D_METHOD("unproject", "xyz"), &PLATEAUGeoReference::unproject);
 
 }

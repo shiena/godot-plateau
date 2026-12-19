@@ -206,7 +206,7 @@ func _setup_package_options() -> void:
 	package_option.add_item("Vegetation (veg)", PLATEAUDatasetSource.PACKAGE_VEGETATION)
 	package_option.add_item("City Furniture (frn)", PLATEAUDatasetSource.PACKAGE_CITY_FURNITURE)
 	package_option.add_item("Bridge (brid)", PLATEAUDatasetSource.PACKAGE_BRIDGE)
-	package_option.add_item("Flood (fld)", PLATEAUDatasetSource.PACKAGE_FLOOD)
+	package_option.add_item("Disaster Risk (fld)", PLATEAUDatasetSource.PACKAGE_DISASTER_RISK)
 	package_option.add_item("All Packages", PLATEAUDatasetSource.PACKAGE_ALL)
 
 
@@ -983,13 +983,13 @@ func _on_load_gml_pressed() -> void:
 	texture_status.text = "Loading GML..."
 	await get_tree().process_frame
 
-	# Clear previous meshes and log RID usage
+	# Clear previous meshes and log frame statistics
 	_log("Clearing previous meshes...")
-	_log_rid_usage()
+	_log_render_stats()
 	_clear_meshes()
 	await get_tree().process_frame  # Wait for queue_free to complete
 	_log("After clearing:")
-	_log_rid_usage()
+	_log_render_stats()
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = 9  # Tokyo
@@ -1026,7 +1026,7 @@ func _on_load_gml_pressed() -> void:
 
 		# Get center point from first file for reference
 		if first_file:
-			var center_point = city_model.get_center_point(options.coordinate_zone_id)
+			var center_point = city_model.get_projected_center(options.coordinate_zone_id)
 			options.reference_point = center_point
 			_log("Reference point: " + str(center_point))
 
@@ -1102,7 +1102,7 @@ func _on_load_gml_pressed() -> void:
 		_log("After LOD filter: %d visible meshes" % mesh_instances.size())
 
 	_log("[color=green]Loaded! Files: %d, Meshes: %d[/color]" % [local_files.size(), mesh_instances.size()])
-	_log_rid_usage()
+	_log_render_stats()
 
 	texture_status.text = ""
 
@@ -1252,10 +1252,8 @@ func _packages_to_string(flags: int) -> String:
 		names.append("Furniture")
 	if flags & PLATEAUDatasetSource.PACKAGE_BRIDGE:
 		names.append("Bridge")
-	if flags & PLATEAUDatasetSource.PACKAGE_FLOOD:
-		names.append("Flood")
-	if flags & PLATEAUDatasetSource.PACKAGE_TSUNAMI:
-		names.append("Tsunami")
+	if flags & PLATEAUDatasetSource.PACKAGE_DISASTER_RISK:
+		names.append("DisasterRisk")
 	return ", ".join(names) if not names.is_empty() else "None"
 
 
@@ -1276,10 +1274,8 @@ func _package_flag_to_name(flag: int) -> String:
 			return "frn"
 		PLATEAUDatasetSource.PACKAGE_BRIDGE:
 			return "brid"
-		PLATEAUDatasetSource.PACKAGE_FLOOD:
+		PLATEAUDatasetSource.PACKAGE_DISASTER_RISK:
 			return "fld"
-		PLATEAUDatasetSource.PACKAGE_TSUNAMI:
-			return "tnm"
 		_:
 			return ""
 
@@ -1691,7 +1687,7 @@ func _on_apply_texture_pressed() -> void:
 			applied_count += 1
 
 	_log("[color=green]Texture applied to %d meshes (skipped %d with existing textures)[/color]" % [applied_count, skipped_count])
-	_log_rid_usage()
+	_log_render_stats()
 	texture_status.text = ""
 
 
@@ -1745,12 +1741,12 @@ func _on_create_ground_pressed() -> void:
 	_log("[color=green]Ground mesh created[/color]")
 
 
-func _log_rid_usage() -> void:
+func _log_render_stats() -> void:
 	var total_objects = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
 	var total_primitives = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var total_draw_calls = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var video_mem = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
-	_log("[color=cyan]RID Usage: Objects=%d, Primitives=%d, DrawCalls=%d, VideoMem=%.1fMB[/color]" % [
+	_log("[color=cyan]Frame: Objects=%d, Primitives=%d, DrawCalls=%d, VideoMem=%.1fMB[/color]" % [
 		total_objects, total_primitives, total_draw_calls, video_mem / 1048576.0
 	])
 
@@ -1778,33 +1774,8 @@ func _remap_mesh_uvs_to_geographic(mesh: Mesh, min_lat: float, max_lat: float, m
 		if vertices.is_empty():
 			continue
 
-		# Calculate new UVs based on vertex positions converted to geographic coordinates
-		# Using libplateau's Extent::uvAt() formula:
-		#   - Southwest corner (min_lat, min_lon) = UV(0, 0)
-		#   - Northeast corner (max_lat, max_lon) = UV(1, 1)
-		#   - U = (lon - min_lon) / (max_lon - min_lon)
-		#   - V = (lat - min_lat) / (max_lat - min_lat)
-		#
-		# However, in the combined tile texture:
-		#   - North (max_lat) is at the top (V=0 in texture coords)
-		#   - South (min_lat) is at the bottom (V=1 in texture coords)
-		# So we invert V: V_texture = 1.0 - V_extent
-
-		var new_uvs = PackedVector2Array()
-		new_uvs.resize(vertices.size())
-
-		for i in range(vertices.size()):
-			var world_pos = mesh_transform * vertices[i]
-			var geo = geo_reference.unproject(world_pos)  # Returns Vector3(lat, lon, height)
-
-			# Calculate UV using Extent::uvAt() formula with V inverted for texture coords
-			var u = (geo.y - min_lon) / lon_range  # Longitude -> U
-			var v = 1.0 - (geo.x - min_lat) / lat_range  # Latitude -> V (inverted for texture)
-
-			new_uvs[i] = Vector2(u, v)
-
-		# Update UVs in the arrays
-		arrays[Mesh.ARRAY_TEX_UV] = new_uvs
+		arrays[Mesh.ARRAY_TEX_UV] = geo_reference.map_uvs(
+			vertices, mesh_transform, min_lat, min_lon, max_lat, max_lon)
 
 		# Add surface to new mesh
 		new_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
