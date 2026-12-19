@@ -3,6 +3,7 @@ extends VBoxContainer
 
 const Layer = preload("plateau_road_layer.gd")
 const Source = preload("plateau_road_source.gd")
+const Geometry = preload("plateau_road_geometry.gd")
 
 var plugin: EditorPlugin
 var layer: Layer
@@ -16,6 +17,13 @@ var details := Label.new()
 var ids := LineEdit.new()
 var status := Label.new()
 var inspector := VBoxContainer.new()
+var handles := preload("plateau_road_handles.gd").new()
+var shape_tools := VBoxContainer.new()
+var lanes := OptionButton.new()
+var sides := OptionButton.new()
+var vertices := OptionButton.new()
+var width := SpinBox.new()
+var remove_point: Button
 
 func setup(editor: EditorPlugin) -> void:
 	plugin = editor
@@ -65,6 +73,7 @@ func setup(editor: EditorPlugin) -> void:
 	ids.editable = false
 	ids.placeholder_text = "No source ID"
 	inspector.add_child(ids)
+	_setup_shape_tools()
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(status)
 	files.title = "Open LOD1 road files"
@@ -123,6 +132,7 @@ func _detach() -> void:
 	_refresh()
 
 func _visibility_changed() -> void:
+	_cancel_drag()
 	if layer:
 		if is_visible_in_tree():
 			_refresh()
@@ -164,9 +174,11 @@ func _refresh_list(query: String) -> void:
 			results.select(index)
 
 func choose(id: int) -> void:
+	_cancel_drag()
 	if layer:
 		layer.select_item(id)
 	var item: PLATEAURnRoadBase = layer.items.get(id) if layer else null
+	_select_road(item as PLATEAURnRoad)
 	ids.visible = item != null
 	ids.text = ", ".join(item.get_gml_ids()) if item else ""
 	ids.tooltip_text = ids.text
@@ -234,15 +246,153 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 		return false
 	if layer.get_parent() != EditorInterface.get_edited_scene_root():
 		return false
+	if handles.index >= 0:
+		if event is InputEventMouseMotion:
+			handles.move(camera, event.position, layer)
+			plugin.update_overlays()
+			return true
+		if (event is InputEventKey and event.keycode == KEY_ESCAPE) or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT):
+			_cancel_drag()
+			return true
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_edit_shape("Move point")
+			_cancel_drag()
+			return true
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 		return false
 	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed or event.shift_pressed:
 		return false
 	if event.pressed:
+		var way := _way()
+		if way and handles.begin(camera, event.position, layer, way):
+			vertices.select(handles.index)
+			_sync_vertex()
+			return true
 		var id := layer.pick(camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
 		if id and not search.text.is_empty():
 			search.clear()
 			_refresh_list("")
 		choose(id)
 		notice("Selected in the 3D view." if id else "Click a road surface or use the list.")
+	return true
+
+func _setup_shape_tools() -> void:
+	handles.radius *= EditorInterface.get_editor_scale()
+	picking.toggled.connect(func(_on): _cancel_drag())
+	inspector.add_child(shape_tools)
+	var config := HFlowContainer.new()
+	shape_tools.add_child(config)
+	config.add_child(lanes)
+	lanes.item_selected.connect(func(_i): _sync_way())
+	sides.add_item("Left edge")
+	sides.add_item("Right edge")
+	sides.item_selected.connect(func(_i): _sync_way())
+	config.add_child(sides)
+	width.min_value = 0.1
+	width.max_value = 1000
+	width.step = 0.05
+	width.suffix = "m"
+	width.tooltip_text = "Move the selected boundary to this lane width"
+	config.add_child(width)
+	_button(config, "SetWidth", "Set width", _edit_shape.bind("Set width"))
+	var points := HFlowContainer.new()
+	shape_tools.add_child(points)
+	points.add_child(vertices)
+	vertices.item_selected.connect(func(_i): _sync_vertex())
+	_button(points, "InsertPoint", "Insert midpoint", _edit_shape.bind("Insert midpoint"))
+	remove_point = _button(points, "RemovePoint", "Remove point", _edit_shape.bind("Remove point"))
+
+func _road() -> PLATEAURnRoad:
+	return layer.items.get(layer.selected_id) as PLATEAURnRoad if layer else null
+
+func _way() -> PLATEAURnWay:
+	var road := _road()
+	if not road or lanes.selected < 0 or lanes.selected >= road.get_main_lane_count():
+		return null
+	return Geometry.side(road.get_main_lanes()[lanes.selected], sides.selected == 1)
+
+func _select_road(road: PLATEAURnRoad) -> void:
+	var index := lanes.selected
+	lanes.clear()
+	shape_tools.visible = road != null and road.get_main_lane_count() > 0
+	if not shape_tools.visible:
+		return
+	for i in road.get_main_lane_count():
+		lanes.add_item("Lane %d" % (i + 1))
+	lanes.select(clampi(index, 0, lanes.item_count - 1))
+	_sync_way()
+
+func _sync_way() -> void:
+	_cancel_drag()
+	var way := _way()
+	if not way:
+		return
+	width.value = _road().get_main_lanes()[lanes.selected].calc_width()
+	var index := vertices.selected
+	vertices.clear()
+	for i in way.get_point_count():
+		vertices.add_item("Point %d" % (i + 1))
+	vertices.select(clampi(index, 0, vertices.item_count - 1))
+	_sync_vertex()
+
+func _sync_vertex() -> void:
+	remove_point.disabled = vertices.selected <= 0 or vertices.selected == vertices.item_count - 1
+	plugin.update_overlays()
+
+func _cancel_drag() -> void:
+	handles.index = -1
+	plugin.update_overlays()
+
+func draw_handles(overlay: Control) -> void:
+	if not is_visible_in_tree() or not picking.button_pressed or not layer or not layer.is_visible_in_tree():
+		return
+	var way := _way()
+	if way:
+		handles.draw(overlay, layer, way, vertices.selected)
+
+func _edit_shape(action: String) -> void:
+	if not _way():
+		return
+	var model := layer.editable_copy()
+	var road := Geometry.road_by_id(model, layer.selected_id)
+	var lane := road.get_main_lanes()[lanes.selected]
+	var right := sides.selected == 1
+	var way := Geometry.side(lane, right)
+	var value := Geometry.points(way)
+	var i := vertices.selected
+	var valid := false
+	if action == "Set width":
+		valid = Geometry.resize_lane(road, lane, right, width.value)
+	else:
+		match action:
+			"Insert midpoint":
+				i = mini(i + 1, value.size() - 1)
+				value.insert(i, value[i - 1].lerp(value[i], 0.5))
+			"Remove point":
+				if i <= 0 or i >= value.size() - 1:
+					return
+				value.remove_at(i)
+			"Move point":
+				if handles.index != i or value[i].is_equal_approx(handles.preview):
+					return
+				value[i] = handles.preview
+		valid = Geometry.replace_side(road, way, value)
+	if not valid:
+		notice("Edit rejected. Check for a folded lane or overlapping points.", true)
+		return
+	if commit_model(action, model):
+		vertices.select(mini(i, vertices.item_count - 1))
+		_sync_vertex()
+
+func commit_model(action: String, model: PLATEAURnModel) -> bool:
+	var bytes := var_to_bytes(model.serialize())
+	if bytes == layer.network_data:
+		notice("No changes to apply.", true)
+		return false
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU: " + action, UndoRedo.MERGE_DISABLE, layer)
+	history.add_do_property(layer, "network_data", bytes)
+	history.add_undo_property(layer, "network_data", layer.network_data)
+	history.commit_action()
+	notice(action + " applied. Undo with the editor’s Undo command.")
 	return true

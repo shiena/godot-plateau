@@ -50,6 +50,21 @@ func regenerate(model: PLATEAURnModel, selected := PackedInt64Array(), mode := C
 			_instances[id].free()
 			_instances.erase(id)
 
+# Include every edited corner, even when the opposite side has fewer vertices.
+static func _stations(left: PLATEAURnWay, right: PLATEAURnWay) -> Array:
+	var offsets := {0.0: true, 1.0: true}
+	for way: PLATEAURnWay in [left, right]:
+		var length := way.calc_length()
+		if length <= 0.0:
+			continue
+		var distance := 0.0
+		for i in range(1, way.get_point_count() - 1):
+			distance += way.get_point(i - 1).distance_to(way.get_point(i))
+			offsets[clampf(distance / length, 0.0, 1.0)] = true
+	var result := offsets.keys()
+	result.sort()
+	return result
+
 func _update_road(road: PLATEAURnRoad, mode: Crosswalk) -> void:
 	var roadbed := PackedVector3Array()
 	var markings := PackedVector3Array()
@@ -58,10 +73,10 @@ func _update_road(road: PLATEAURnRoad, mode: Crosswalk) -> void:
 		var right := lane.get_right_way()
 		if not left or not right:
 			continue
-		var steps := maxi(left.get_point_count(),right.get_point_count()) - 1
-		for i in steps:
-			var start := float(i)/steps
-			var finish := float(i+1)/steps
+		var stations := _stations(left, right)
+		for i in stations.size() - 1:
+			var start: float = stations[i]
+			var finish: float = stations[i + 1]
 			var a := left.get_lerp_point(start)
 			var b := right.get_lerp_point(start)
 			var c := left.get_lerp_point(finish)

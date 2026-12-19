@@ -20,6 +20,7 @@ func _enter_tree() -> void:
 	road_panel = RoadPanel.new()
 	road_panel.setup(self)
 	set_input_event_forwarding_always_enabled()
+	set_force_draw_over_forwarding_enabled()
 	add_control_to_bottom_panel(road_panel, "PLATEAU Roads")
 	add_tool_menu_item("PLATEAU: Edit Roads", _open_roads)
 
@@ -66,6 +67,10 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	if is_instance_valid(road_panel) and road_panel.viewport_input(camera, event):
 		return EditorPlugin.AFTER_GUI_INPUT_STOP
 	return EditorPlugin.AFTER_GUI_INPUT_PASS
+
+func _forward_3d_force_draw_over_viewport(overlay: Control) -> void:
+	if is_instance_valid(road_panel):
+		road_panel.draw_handles(overlay)
 
 func _open_roads() -> void:
 	make_bottom_panel_item_visible(road_panel)

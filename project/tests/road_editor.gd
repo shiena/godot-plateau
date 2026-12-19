@@ -61,6 +61,52 @@ func _run() -> void:
 	ok = ok and panel.plugin._forward_3d_gui_input(camera, click) == EditorPlugin.AFTER_GUI_INPUT_PASS
 	panel.picking.button_pressed = true
 	ok = ok and target.pick(target.to_global(Vector3(0, 10, 0.2)), Vector3.DOWN) == target.model.get_intersections()[0].id
+	panel.choose(target.model.get_roads()[1].id)
+	var original := target.network_data
+	panel.width.value = 5.0
+	panel.find_child("SetWidth", true, false).pressed.emit()
+	ok = ok and is_equal_approx(panel._road().get_main_lanes()[0].calc_width(), 5.0)
+	ok = ok and history.undo() and target.network_data == original
+	ok = ok and history.redo() and history.undo()
+	panel.vertices.select(0)
+	panel.find_child("InsertPoint", true, false).pressed.emit()
+	ok = ok and panel._way().get_point_count() == 3 and panel.vertices.selected == 1
+	var point := panel._way().get_point(1)
+	click.position = camera.unproject_position(target.to_global(point))
+	var motion := InputEventMouseMotion.new()
+	motion.position = camera.unproject_position(target.to_global(point + Vector3.FORWARD))
+	panel.plugin._forward_3d_gui_input(camera, click)
+	panel.plugin._forward_3d_gui_input(camera, motion)
+	ok = ok and panel.handles.index == 1 and panel._way().get_point(1) == point
+	var cancel := InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	panel.plugin._forward_3d_gui_input(camera, cancel)
+	ok = ok and panel.handles.index == -1 and panel._way().get_point(1) == point
+	panel.plugin._forward_3d_gui_input(camera, click)
+	panel.plugin._forward_3d_gui_input(camera, motion)
+	click.pressed = false
+	click.position = motion.position
+	panel.plugin._forward_3d_gui_input(camera, click)
+	ok = ok and panel._way().get_point(1).distance_to(point + Vector3.FORWARD) < 0.001
+	ok = ok and history.undo() and panel._way().get_point(1) == point and history.redo()
+	panel.remove_point.pressed.emit()
+	ok = ok and panel._way().get_point_count() == 2
+	panel.vertices.select(0)
+	panel.find_child("InsertPoint", true, false).pressed.emit()
+	var moved := panel._way().get_point(1) + Vector3(2, 0, -1)
+	panel.handles.index = 1
+	panel.handles.preview = moved
+	panel._edit_shape("Move point")
+	var displayed := false
+	for vertex in target.get_surface(target.selected_id).mesh.get_faces():
+		if vertex.is_equal_approx(moved):
+			displayed = true
+	ok = ok and displayed
+	var before := target.network_data
+	panel.handles.index = 1
+	panel.handles.preview = panel._way().get_point(0)
+	panel._edit_shape("Move point")
+	ok = ok and target.network_data == before
 	viewport.free()
 	print("road editor ok=", ok)
 	get_tree().quit(0 if ok else 1)
