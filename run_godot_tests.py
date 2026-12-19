@@ -22,6 +22,7 @@ TESTS = [
     ("road_save", "ok=true"),
     ("road_edit", "road edit ok=true"),
     ("road_display", "ok=true"),
+    ("road_layer", "road layer ok=true", FIXTURE),
     ("tile_queue", "ok=true"),
     ("write_tiles", "ok=true", ROADS, "res://out/city.tscn", "200"),
     ("runtime_budget", "ok=true"),
