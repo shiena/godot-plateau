@@ -41,7 +41,7 @@ func setup(editor: EditorPlugin) -> void:
 	add_to_group("plateau_road_editor")
 	var toolbar := HBoxContainer.new()
 	add_child(toolbar)
-	_button(toolbar, "FromSelection", "From selection", _from_selection).tooltip_text = "Create a layer from selected LOD1 road meshes"
+	_button(toolbar, "FromSelection", "From selection", _from_selection).tooltip_text = "Create a layer from selected LOD1–3 road meshes"
 	_button(toolbar, "FromFiles", "Open CityGML…", _choose_files)
 	_label(toolbar, "Zone")
 	zone.min_value = 1
@@ -91,7 +91,7 @@ func setup(editor: EditorPlugin) -> void:
 	_setup_operations()
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(status)
-	files.title = "Open LOD1 road files"
+	files.title = "Open LOD1–3 road files"
 	files.access = FileDialog.ACCESS_FILESYSTEM
 	files.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	files.filters = PackedStringArray(["*.gml ; CityGML"])
@@ -255,7 +255,7 @@ func _from_selection() -> void:
 
 func create_layer(root: Node3D, network: PLATEAURnModel, geo := {}) -> void:
 	if not network or not network.get_road_count():
-		notice("No LOD1 roads found. Select an imported road subtree or open a tran GML file.", true)
+		notice("No LOD1–3 roads found. Select an imported road subtree or open a tran GML file.", true)
 		return
 	var target := Layer.new()
 	target.name = "RoadNetwork"

@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _tracks() and _history()
+	var ok := _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -51,3 +51,13 @@ func _history() -> bool:
 	ok = ok and node.network_data == before and var_to_bytes(pair).size() < before.size()
 	node.free()
 	return ok
+
+const Profile = preload("res://addons/plateau/plateau_road_profile.gd")
+
+func _profiles() -> bool:
+	var model := Roads.sample(3)
+	var road := model.get_roads()[0]
+	Profile.infer(road, {"a": {"kind": "歩道", "area": 8.0, "point": Vector3(-5,0,2)},
+		"b": {"kind": "中央帯", "area": 5.0}})
+	var copy := PLATEAURnModel.deserialize(model.serialize()).get_roads()[0]
+	return copy.get_main_lane_count() == 2 and copy.get_sidewalks().size() == 1 and is_equal_approx(copy.get_median_lane().calc_width(), 0.5)
