@@ -254,9 +254,16 @@ func usage() -> Dictionary:
 		"retiring": _retiring.size(), "failed": _failed.size()}
 
 func is_streaming() -> bool:
-	return (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
+	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
 		or not _discard.is_empty() or _disposal != null or (_dirty and _last_position.is_finite())
-		or _loaded.size() != _wanted.size() or not _loaded.has_all(_wanted.keys()))
+		or not _wanted.has_all(_loaded.keys())):
+		return true
+	# An unavailable overview stays in the plan until an explicit retry.
+	if _loaded.size() != _wanted.size():
+		for key in _wanted:
+			if not _loaded.has(key) and not _failed.has(key):
+				return true
+	return false
 
 func diagnostics() -> Dictionary:
 	var result := usage()

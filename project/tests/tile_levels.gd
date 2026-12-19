@@ -57,6 +57,24 @@ func _run() -> void:
 	city.catalog.tiles[0].address = "missing"
 	await _check(pos, 9, ids)
 	ok = ok and city.usage().failed == 1
+	# A failed overview stays in the plan. It must not keep clients waiting.
+	var overview: Dictionary
+	for tile in city.catalog.tiles:
+		if int(tile.zoom_level) == 9:
+			overview = tile
+			break
+	var address: String = overview.address
+	overview.address = "missing_overview"
+	city.update_position(pos + Vector3.UP*4000)
+	for frame in 120:
+		await process_frame
+		if not city.is_streaming():
+			break
+	print("missing overview streaming=", city.is_streaming(), " usage=", city.usage())
+	ok = ok and not city.is_streaming() and city.usage().failed == 1
+	overview.address = address
+	await _check(pos + Vector3.UP*4000, 9, {})
+	ok = ok and not city.is_streaming() and city.usage().failed == 0 and _visible_ids() == ids
 	city.free()
 	print("levels ok=", ok)
 	quit(0 if ok else 1)
