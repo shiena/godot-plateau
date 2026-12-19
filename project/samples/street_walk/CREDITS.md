@@ -14,7 +14,7 @@ The demo includes the original `gobot.glb` and `sophia.glb` files with embedded 
 
 [Project PLATEAU](https://www.mlit.go.jp/plateau/open-data/), Ministry of Land, Infrastructure, Transport and Tourism, Japan. [Shinjuku City 3D city model, fiscal year 2023](https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023), mesh 53394525.
 
-The demo uses a cropped, rotated, and flattened street scene from LOD2 roads and LOD1 buildings. The SDK preserves the horizontal scale and building heights. The facade materials, pavement finishes, street furniture, trees, shops, and traffic are illustrative.
+The demo uses a cropped, rotated, and flattened street scene from LOD2 roads and LOD1 buildings. The demo preserves the horizontal scale and LOD1 geometry heights. The panel uses names, addresses, usage, floor counts, and measured heights from CityGML. The measured height can differ from the simplified roof height. The facade materials, pavement finishes, street furniture, trees, shops, and traffic are illustrative.
 
 ## Surface textures
 

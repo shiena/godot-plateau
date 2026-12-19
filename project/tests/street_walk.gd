@@ -1,4 +1,4 @@
-## Run in a project with only samples/street_walk and this script after import.
+## Requires samples/street_walk and addons/plateau/highlight, but no native SDK.
 extends SceneTree
 
 const ENTRY := "res://samples/street_walk/street_walk.tscn"
@@ -106,6 +106,66 @@ func _tour(city: Node) -> bool:
 			return false
 	return names == ["京王プラザホテル", "新宿住友ビル", "東京都庁第一本庁舎", "新宿住友ビル", "京王プラザホテル"]
 
+func _panel(city: Node) -> bool:
+	city.get_node("Avenue").set_process(false)
+	var panel = city.get_node("HUD/LandmarkPanel")
+	var highlight = city.get_node("Highlight")
+	var source = city.get_node("Shinjuku")
+	var records: Dictionary = source.get_meta("plateau_features")
+	var ok: bool = panel.title.text == "京王プラザホテル" and panel.address.text == "東京都新宿区西新宿二丁目"
+	ok = ok and panel.details.text.contains("地上47階") and panel.details.text.contains("143.9 m")
+	var hotel: String = highlight.selected_id
+	var office := ""
+	for id in records:
+		if records[id].attributes.get("gml:name") == "新宿住友ビル":
+			office = id
+	panel.present(source, highlight, office, 0.13)
+	ok = ok and highlight.selected_id == hotel and panel.title.text == "京王プラザホテル"
+	ok = ok and is_equal_approx(panel.modulate.a, 0.5) and panel.modulate.a == highlight.opacity
+	panel.present(source, highlight, office, 0.14)
+	ok = ok and highlight.selected_id == office and panel.title.text == "新宿住友ビル"
+	ok = ok and panel.modulate.a == 0 and highlight.opacity == 0
+	panel.present(source, highlight, office, 0.30)
+	ok = ok and panel.modulate.a == 1 and highlight.opacity == 1 and panel.details.text.contains("地上52階")
+	panel.present(source, highlight, "", 0.30)
+	ok = ok and not panel.visible and highlight.selected_id.is_empty()
+	for view in [[210, 0.97], [61, -1.70], [-68, 1.10]]:
+		city.character = city.Character.SOPHIA if view[0] == 61 else city.Character.GOBOT
+		city.distance = view[0] - city.WEST
+		city.orbit = view[1]
+		city.pitch = -0.04
+		city.zoom = 5.5
+		city.reset_view()
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		for planter in city.get_node("Avenue").planters:
+			ok = ok and not planter.grow(-0.01).has_point(city.camera.position)
+		var id: String = city.landmarks.current
+		ok = ok and highlight.selected_id == id and panel.title.text == records[id].attributes["gml:name"]
+		ok = ok and panel.visible and not panel.details.text.contains("距離")
+		ok = ok and panel.get_global_rect().end.x <= root.get_visible_rect().end.x
+		# Compare the actual scene against the same frame with just the outline disabled.
+		var with_line := root.get_texture().get_image()
+		highlight.opacity = 0
+		for i in 2:
+			await RenderingServer.frame_post_draw
+		var without := root.get_texture().get_image()
+		var cyan := 0
+		for y in range(0, with_line.get_height(), 2):
+			for x in range(0, with_line.get_width(), 2):
+				var c := with_line.get_pixel(x, y)
+				if c.g - c.r > 0.2 and c.b - c.r > 0.2 and c.g > without.get_pixel(x, y).g + 0.06:
+					cyan += 1
+		print(panel.title.text, " visible outline samples=", cyan)
+		ok = ok and cyan > 20
+	city.distance = city.START
+	city.get_node("Avenue").set_process(true)
+	city.pitch = 0.13
+	city.orbit = 2.83
+	city.zoom = 4.45
+	city.reset_view()
+	return ok
+
 func _gait(actor: Node3D) -> bool:
 	var surface: MeshInstance3D = actor.body
 	var floor_min := INF
@@ -150,6 +210,7 @@ func _run() -> void:
 	await process_frame
 	city.set_process(false)
 	var ok := _metadata(city) and _route(city) and _tour(city)
+	ok = await _panel(city) and ok
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
 	ok = ok and city.actor == actor and actor.visible and not sophia.visible

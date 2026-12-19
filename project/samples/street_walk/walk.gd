@@ -72,6 +72,7 @@ func reset_view() -> void:
 	heading = atan2(forward.x, forward.z)
 	_update_view(1.0)
 	landmarks.update(following, camera, $Shinjuku.global_transform, 0, true)
+	$HUD/LandmarkPanel.present($Shinjuku, $Highlight, landmarks.current, 0, true)
 
 func _process(delta: float) -> void:
 	if walking:
@@ -86,6 +87,7 @@ func _process(delta: float) -> void:
 		orbit = lerp_angle(orbit, target, 1.0 - exp(-2.0 * delta))
 	_update_view(delta)
 	landmarks.update(route(distance), camera, $Shinjuku.global_transform, delta)
+	$HUD/LandmarkPanel.present($Shinjuku, $Highlight, landmarks.current, delta)
 
 func _update_actor(pos: Vector3, dt: float) -> void:
 	var forward := (route(distance + 0.12) - route(distance - 0.12)).normalized()
@@ -107,7 +109,7 @@ func _update_view(dt: float) -> void:
 	var limit: float = $Avenue.clearance(focus, focus + offset)
 	boom = minf(limit, lerpf(boom, limit, 1.0 - exp(-5.0 * dt)))
 	camera.position = focus + offset * boom
-	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(24.5)) / maxf(0.59, boom)))
+	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(24.5)) / maxf(0.4, boom)))
 	camera.look_at(focus + direction * 0.65, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:

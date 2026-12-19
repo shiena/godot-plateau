@@ -15,6 +15,8 @@
 [ext_resource type="Texture2D" path="res://samples/street_walk/surfaces/pavement_02_nor_gl_1k.jpg" id="9_stone"]
 [ext_resource type="Shader" path="res://samples/street_walk/facade.gdshader" id="10_glass"]
 [ext_resource type="Script" path="res://samples/street_walk/avenue.gd" id="11_avenue"]
+[ext_resource type="Script" path="res://addons/plateau/highlight/plateau_highlight.gd" id="16_highlight"]
+[ext_resource type="PackedScene" path="res://samples/street_walk/landmark_panel.tscn" id="17_panel"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
 sky_top_color = Color(0.08, 0.40, 0.78, 1)
@@ -144,3 +146,10 @@ current = true
 fov = 49.0
 near = 0.08
 far = 900.0
+
+[node name="Highlight" type="Node3D" parent="."]
+script = ExtResource("16_highlight")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="LandmarkPanel" parent="HUD" instance=ExtResource("17_panel")]

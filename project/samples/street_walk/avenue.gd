@@ -10,6 +10,7 @@ const GREEN := Color("598633")
 var rng := RandomNumberGenerator.new()
 var batches := {}
 var obstacles: Array[Vector2] = []
+var planters: Array[AABB] = []
 var vehicles: Array[Node3D] = []
 var box := BoxMesh.new()
 var pole := CylinderMesh.new()
@@ -137,6 +138,7 @@ func _hedge(x: float, z: float, y: float, length: float) -> void:
 		_add(spray, p, Vector3(0.82,0.7,0.91), color.lightened(0.08))
 
 func _planter(x: float, z: float) -> void:
+	planters.append(AABB(Vector3(x - 2.55, 0, z - 1.05), Vector3(5.1, 1.3, 2.1)))
 	_add(box, Vector3(x,0.29,z), Vector3(4.5,0.34,1.36), Color("999489"))
 	_add(box, Vector3(x,0.47,z), Vector3(4.58,0.1,1.44), TAUPE)
 	_add(box, Vector3(x,0.525,z), Vector3(4.3,0.04,1.24), Color("493829"))
@@ -238,6 +240,12 @@ func clearance(start: Vector3, end: Vector3) -> float:
 		var across := absf(relative.cross(direction))
 		if across < 0.55:
 			distance = minf(distance,along - sqrt(0.55 * 0.55 - across * across))
+	# At low angles the camera can pass through a hedge even when it misses the trunk.
+	if end.y < 1.3:
+		for planter in planters:
+			var hit = planter.intersects_segment(start, end)
+			if hit != null:
+				distance = minf(distance, Vector2(hit.x - start.x, hit.z - start.z).length())
 	return clampf(distance / delta.length(), 0.0, 1.0)
 
 func _traffic() -> void:
