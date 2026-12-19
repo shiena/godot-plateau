@@ -226,6 +226,8 @@ for road in model.get_roads():
 var mesh := model.generate_mesh()
 ```
 
+Open **PLATEAU → Edit Roads** in a 3D scene. Create a layer from selected LOD1 roads or CityGML files, select a surface and drag its boundary points. Save the scene to keep edits. See the [illustrated guide in Japanese](docs/road-editor.ja.md).
+
 See the [road editing tests](project/tests/road_edit.gd) for lane, sidewalk and junction examples.
 
 ## Samples

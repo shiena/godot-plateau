@@ -79,6 +79,8 @@ func import_city(path: String, target: Node3D) -> void:
 
 ### 道路の編集結果を確認する
 
+エディターで操作する手順は[Godotで道路を編集する](road-editor.ja.md)を参照してください。
+
 道路モデルはLOD1の道路面から1車線の区間を生成します。幅から推定した車線数や進路は、実際の交通規制と異なる場合があります。
 
 | 呼び出し | 結果と注意点 |
@@ -118,4 +120,4 @@ for road in restored.get_roads():
 python -X utf8 run_godot_tests.py "C:/Godot/Godot_v4.5.1-stable_win64_console.exe"
 ```
 
-テストは一時プロジェクトで実行します。すべて成功すると `26 regression tests passed` と表示されます。新宿の実データを使う移動試験はこの26件に含まれません。
+テストは一時プロジェクトで実行します。すべて成功すると `28 regression tests passed` と表示されます。新宿の実データを使う移動試験はこの28件に含まれません。

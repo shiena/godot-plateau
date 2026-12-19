@@ -223,6 +223,8 @@ for road in model.get_roads():
 var mesh := model.generate_mesh()
 ```
 
+3Dビューでの操作は[Godotで道路を編集する](docs/road-editor.ja.md)を参照してください。
+
 [道路編集APIの使い方と制約](docs/import-migration.ja.md#道路の編集結果を確認する)を参照してください。
 
 ## サンプル
