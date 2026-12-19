@@ -160,12 +160,12 @@ func _serve(mock: TCPServer, base: String) -> void:
 			await process_frame
 			peer.poll()
 			request += peer.get_string(peer.get_available_bytes()) if peer.get_available_bytes() else ""
-		var body := "fixture"
+		var body := FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0].path_join("udx/tran/533925_tran_6697_op.gml"))
 		if "GET /sdk/datasets " in request:
 			body = JSON.stringify({"data":[{"title":"Tokyo","data":[{"id":"city","title":"City"}]}]})
 		elif "/files " in request:
-			body = JSON.stringify({"bldg":[{"code":"53392642","url":base+"/53392642_bldg_test.gml"}]})
-		peer.put_data(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % [body.length(),body]).to_utf8_buffer())
+			body = JSON.stringify({"tran":[{"code":"533925","url":base+"/533925_tran_6697_op.gml"}]})
+		peer.put_data(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % [body.to_utf8_buffer().size(),body]).to_utf8_buffer())
 		peer.disconnect_from_host()
 
 func _server() -> bool:
@@ -186,7 +186,24 @@ func _server() -> bool:
 	mock.stop()
 	await process_frame
 	client.free()
-	return not downloaded.is_empty() and FileAccess.get_file_as_string(downloaded.path_join("udx/bldg/53392642_bldg_test.gml")) == "fixture"
+	if downloaded.is_empty():
+		return false
+	const Converter = preload("res://addons/plateau/plateau_converter_dialog.gd")
+	var source := PLATEAUDatasetSource.create_local(downloaded)
+	var files := source.get_gml_files(Converter.PACKAGE_ALL)
+	if not source.is_valid() or files.size() != 1:
+		return false
+	var dialog := Converter.create_dialog()
+	var city := PLATEAUInstancedCityModel.new()
+	var options := PLATEAUMeshExtractOptions.new()
+	options.export_appearance = false
+	var paths: Array[String] = [files[0].get_path()]
+	var err := Converter._build_import(city,paths,options,true,"",dialog.find_child("ProgressBar",true,false),
+		dialog.find_child("ProgressLabel",true,false),false,{"tran":[1,1,false]})
+	var loaded := err == OK and not city.find_children("*","MeshInstance3D",true,false).is_empty()
+	city.free()
+	dialog.free()
+	return loaded
 
 func _adjust() -> bool:
 	const Adjust = preload("res://addons/plateau/plateau_adjust.gd")
