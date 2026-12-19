@@ -334,37 +334,57 @@ PLATEAUCityModel::PLATEAUCityModel()
 PLATEAUCityModel::~PLATEAUCityModel() {
 }
 
-// libcitygml omits direct gml:name children from its attribute map. Read only
-// direct names, keeping child features and geometry separate from their parent.
-static HashMap<String, String> read_feature_names(const String &path) {
-    HashMap<String, String> names;
+// libcitygml drops direct names and replaces codes with their descriptions.
+// Capture both in one pass before loading geometry, preserving repeated codes.
+void PLATEAUCityModel::read_feature_metadata(const String &path) {
+    feature_metadata_.clear();
     Ref<XMLParser> xml;
     xml.instantiate();
-    if (xml->open(path) != OK) return names;
+    if (xml->open(path) != OK) return;
 
-    std::vector<String> ids;
-    String owner, text;
+    struct Element {
+        String id;
+        String tag;
+        String code_space;
+        String text;
+    };
+    std::vector<Element> stack;
     const String id_key = "gml:id";
+    const String list_key = "codeSpace";
+    const String name_tag = "gml:name";
     while (xml->read() == OK) {
         const auto type = xml->get_node_type();
         if (type == XMLParser::NODE_ELEMENT && !xml->is_empty()) {
-            if (!ids.empty() && !ids.back().is_empty() && xml->get_node_name() == "gml:name") {
-                owner = ids.back();
-                text = String();
+            stack.push_back({xml->get_named_attribute_value_safe(id_key), xml->get_node_name(),
+                             xml->get_named_attribute_value_safe(list_key), {}});
+        } else if (type == XMLParser::NODE_ELEMENT_END && !stack.empty()) {
+            const auto &element = stack.back();
+            if (!element.text.is_empty() && stack.size() > 1) {
+                const String text = element.text.strip_edges();
+                const String &parent = stack[stack.size() - 2].id;
+                if (!text.is_empty() && element.tag == name_tag && !parent.is_empty()) {
+                    auto &name = feature_metadata_[parent].name;
+                    if (name.is_empty()) name = text;
+                }
+                if (!text.is_empty() && !element.code_space.is_empty()) {
+                    // Stop at the nearest ID so child feature codes never leak into parents.
+                    String attribute = element.tag;
+                    for (size_t i = stack.size() - 1; i > 0; --i) {
+                        const auto &ancestor = stack[i - 1];
+                        if (!ancestor.id.is_empty()) {
+                            feature_metadata_[ancestor.id].codes.push_back({attribute, element.code_space, text});
+                            break;
+                        }
+                        attribute = ancestor.tag + String("/") + attribute;
+                    }
+                }
             }
-            ids.push_back(xml->get_named_attribute_value_safe(id_key));
-        } else if (type == XMLParser::NODE_ELEMENT_END && !ids.empty()) {
-            if (!owner.is_empty() && xml->get_node_name() == "gml:name") {
-                text = text.strip_edges();
-                if (!text.is_empty() && !names.has(owner)) names.insert(owner, text);
-                owner = String();
-            }
-            ids.pop_back();
-        } else if (!owner.is_empty() && (type == XMLParser::NODE_TEXT || type == XMLParser::NODE_CDATA)) {
-            text += xml->get_node_data();
+            stack.pop_back();
+        } else if (!stack.empty() && (type == XMLParser::NODE_TEXT || type == XMLParser::NODE_CDATA)) {
+            auto &element = stack.back();
+            if (element.tag == name_tag || !element.code_space.is_empty()) element.text += xml->get_node_data();
         }
     }
-    return names;
 }
 
 bool PLATEAUCityModel::load(const String &gml_path) {
@@ -409,7 +429,7 @@ bool PLATEAUCityModel::load(const String &gml_path) {
 
     try {
         // Release the XML input buffer before building the geometry.
-        feature_names_ = read_feature_names(gml_path);
+        read_feature_metadata(gml_path);
         city_model_ = citygml::load(path, params, logger);
         if (city_model_ == nullptr) {
             UtilityFunctions::printerr("Failed to load CityGML file: ", gml_path);
@@ -1084,8 +1104,19 @@ Ref<StandardMaterial3D> PLATEAUCityModel::create_material(const plateau::polygon
 // Phase 1: Attribute conversion helpers
 Dictionary PLATEAUCityModel::feature_attributes(const citygml::CityObject &object) const {
     Dictionary result = convert_attributes(object.getAttributes());
-    if (const auto *name = feature_names_.getptr(String::utf8(object.getId().c_str()))) {
-        result["gml:name"] = *name;
+    if (const auto *metadata = feature_metadata_.getptr(String::utf8(object.getId().c_str()))) {
+        if (!metadata->name.is_empty()) result["gml:name"] = metadata->name;
+        if (!metadata->codes.empty()) {
+            Array codes;
+            for (const auto &item : metadata->codes) {
+                Dictionary entry;
+                entry["attribute"] = item.attribute;
+                entry["code_space"] = item.code_space;
+                entry["code"] = item.code;
+                codes.push_back(entry);
+            }
+            result["plateau:codes"] = codes;
+        }
     }
     if (const auto *address = object.address()) {
         auto add = [&](const char *key, const std::string &value) {
@@ -1246,7 +1277,7 @@ void PLATEAUCityModel::_finish_load(Ref<PLATEAUCityModel>, Ref<PLATEAUCityModel>
         if (job->is_loaded_) {
             clear_mesh_index();
             city_model_ = std::move(job->city_model_);
-            feature_names_ = std::move(job->feature_names_);
+            feature_metadata_ = std::move(job->feature_metadata_);
             source_epsg_ = job->source_epsg_;
             gml_path_ = job->gml_path_;
             is_loaded_ = true;

@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <vector>
 
 #include "plateau_async_job.h"
 
@@ -208,7 +209,17 @@ protected:
 
 private:
     std::shared_ptr<const citygml::CityModel> city_model_;
-    HashMap<String, String> feature_names_;
+    struct AttributeCode {
+        String attribute;
+        String code_space;
+        String code;
+    };
+    struct FeatureMetadata {
+        String name;
+        std::vector<AttributeCode> codes;
+    };
+    HashMap<String, FeatureMetadata> feature_metadata_;
+    void read_feature_metadata(const String &path);
     String gml_path_;
     bool is_loaded_;
     int source_epsg_ = plateau::geometry::CoordinateReferenceFactory::default_epsg;

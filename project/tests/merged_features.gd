@@ -2,6 +2,7 @@
 extends SceneTree
 
 const Portable = preload("res://addons/plateau/plateau_portable.gd")
+const Codes = preload("res://addons/plateau/localization/plateau_codelist.gd")
 
 func _init() -> void:
 	_run.call_deferred()
@@ -16,16 +17,33 @@ func _names(model: PLATEAUCityModel, path: String) -> bool:
 	var start := '<bldg:Building gml:id="' + id + '">'
 	var named := ProjectSettings.globalize_path("user://53392642_bldg_6697_%d.gml" % OS.get_process_id())
 	var output := FileAccess.open(named, FileAccess.WRITE)
-	output.store_string(source.replace(start,
-		start + "<gml:name>北 &amp; 南</gml:name><gml:name>Second</gml:name>"))
+	var list_path := "Building_usage_%d.xml" % OS.get_process_id()
+	var local_list := named.get_base_dir().path_join(list_path)
+	var lists := path.get_base_dir().path_join("../../codelists").simplify_path()
+	var original := lists.path_join("Building_usage.xml")
+	if DirAccess.copy_absolute(original, local_list) != OK:
+		return false
+	var usage := '<bldg:usage codeSpace="%s">%%s</bldg:usage>' % list_path
+	output.store_string(source.replace(start, start
+		+ "<gml:name>北 &amp; 南</gml:name><gml:name>Second</gml:name>"
+		+ usage % "403" + usage % "401"))
 	output.close()
 	model.load_async(named)
 	var loaded: bool = await model.load_completed
 	DirAccess.remove_absolute(named)
+	DirAccess.remove_absolute(local_list)
 	if not loaded:
 		return false
 	var record := model.get_city_object_attributes(id)
 	if record.get("gml:name") != "北 & 南" or record.get("xAL:LocalityName") != "東京都大田区羽田空港二丁目":
+		return false
+	var entries := Codes.codes_for(record, "bldg:usage")
+	if entries.size() != 2 or entries[0].code_space != list_path or entries[0].code != "403" or entries[1].code != "401":
+		return false
+	if Codes.read_codelist(original).get("403") != "宿泊施設" or Codes.read_codelist(lists.path_join("Common_prefecture.xml")).get("01") != "北海道":
+		return false
+	entries[0].code = "099"
+	if model.get_city_object_attributes(id)["plateau:codes"][0].code != "403":
 		return false
 	var options := PLATEAUMeshExtractOptions.new()
 	options.mesh_granularity = 2
@@ -36,7 +54,7 @@ func _names(model: PLATEAUCityModel, path: String) -> bool:
 	var meshes := model.extract_meshes(options)
 	var part: PLATEAUMeshData = meshes[0].get_child(0)
 	var attributes: Dictionary = part.attributes if part.gml_id == id else part.get_features()[id].attributes
-	return attributes == record
+	return attributes == model.get_city_object_attributes(id)
 
 func _run() -> void:
 	var path := OS.get_cmdline_user_args()[0].path_join("udx/bldg/53392642_bldg_6697_op2.gml")
@@ -99,6 +117,10 @@ func _run() -> void:
 				if not buildings.has(building):
 					var record := Portable.get_feature(mi, building)
 					ok = ok and not record.attributes.has("gml:name")
+					var codes := Codes.codes_for(record.attributes, "uro:buildingDetails/uro:BuildingDetails/uro:prefecture")
+					ok = ok and codes.size() == 1 and codes[0].code == "13"
+					ok = ok and codes[0].code_space == "../../codelists/Common_prefecture.xml"
+					ok = ok and Codes.codes_for(record.attributes, "bldg:usage").is_empty()
 					ok = ok and record.attributes.has("xAL:LocalityName")
 					ok = ok and record.get("attributes") == model.get_city_object_attributes(building)
 					ok = ok and Portable.find_by_gml_id(node, building) == mi

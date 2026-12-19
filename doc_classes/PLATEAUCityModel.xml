@@ -61,6 +61,7 @@
 			<description>
 				Get attributes of a CityObject by its GML ID. Returns an empty Dictionary if not found.
 				When present, the dictionary includes the first nonempty direct [code]gml:name[/code] and the address fields [code]xAL:CountryName[/code], [code]xAL:LocalityName[/code], [code]xAL:ThoroughfareName[/code], [code]xAL:ThoroughfareNumber[/code] and [code]xAL:PostalCodeNumber[/code]. Mesh and portable feature attributes use the same keys.
+				[code]plateau:codes[/code] lists coded attributes in XML order, including repeated values. Each dictionary contains [code]attribute[/code] (the XML path relative to the closest gml:id, separated by slashes), [code]code_space[/code] (the original codeSpace reference) and [code]code[/code] (a string preserving leading zeros). The original description remains available in the regular attributes.
 			</description>
 		</method>
 		<method name="get_city_object_type" qualifiers="const">
