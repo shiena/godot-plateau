@@ -65,6 +65,15 @@ func setup(host: EditorPlugin) -> void:
 	row(["Resolution",resolution,button("Use as terrain",capture.bind(false)),button("Create terrain",capture.bind(true))])
 	row(["Height offset",offset,button("Align selected meshes",align_selection)])
 	row([button("Inspect tiles",inspect_tiles),button("Recolor all tiles",adjust_tiles)])
+	var fbx := FileDialog.new()
+	fbx.access = FileDialog.ACCESS_FILESYSTEM
+	fbx.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	fbx.filters = PackedStringArray(["*.fbx ; FBX"])
+	add_child(fbx)
+	fbx.file_selected.connect(func(path):
+		var err := preload("plateau_fbx.gd").new().save(selected(),path)
+		status.text = "FBX saved" if err == OK else error_string(err))
+	row([button("Export selected FBX…",func(): fbx.popup_centered_ratio(0.65))])
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.text = "Select imported meshes or their parent. Empty filters include all features."
 	box.add_child(status)

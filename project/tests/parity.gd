@@ -8,7 +8,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var ok := await _server()
-	ok = ok and _terrain() and _adjust() and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
+	ok = ok and _fbx() and _terrain() and _adjust() and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -208,4 +208,22 @@ func _terrain() -> bool:
 		ok = absf(changes[target].get_aabb().position.y-4.5) < 0.02
 	source.free()
 	target.free()
+	return ok
+
+func _fbx() -> bool:
+	var strip := Roads.strip("road",Vector3.ZERO,Vector3.RIGHT*10)
+	var path := "user://strip.fbx"
+	var exporter := preload("res://addons/plateau/plateau_fbx.gd").new()
+	if exporter.save([strip],path) != OK:
+		return false
+	var doc := FBXDocument.new()
+	var state := FBXState.new()
+	if doc.append_from_file(path,state) != OK:
+		return false
+	var scene := doc.generate_scene(state)
+	if not scene:
+		return false
+	var meshes := scene.find_children("*","MeshInstance3D",true,false)
+	var ok: bool = meshes.size() == 1 and meshes[0].mesh.get_faces().size() == 6 and is_equal_approx(meshes[0].mesh.get_aabb().size.x,10)
+	scene.free()
 	return ok

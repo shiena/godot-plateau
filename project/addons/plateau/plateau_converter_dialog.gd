@@ -78,6 +78,7 @@ const FORMAT_OPTIONS := {
 	0: "glTF (.gltf)",
 	1: "GLB (.glb)",
 	2: "OBJ (.obj)",
+	3: "FBX (.fbx)",
 }
 
 # Texture packing resolution options
@@ -583,6 +584,7 @@ static func create_dialog() -> AcceptDialog:
 	format_dropdown.add_item(FORMAT_OPTIONS[1], 1)  # GLB
 	format_dropdown.add_item(FORMAT_OPTIONS[0], 0)  # glTF
 	format_dropdown.add_item(FORMAT_OPTIONS[2], 2)  # OBJ
+	format_dropdown.add_item(FORMAT_OPTIONS[3], 3)
 	format_dropdown.select(0)  # Default: GLB (first item)
 	format_hbox.add_child(format_dropdown)
 
@@ -1068,8 +1070,8 @@ static func _update_output_filter(dialog: AcceptDialog) -> void:
 		return
 
 	var format_id = format_dropdown.get_selected_id()
-	var ext = PLATEAUMeshExporter.get_format_extension(format_id)
-	var format_name = PLATEAUMeshExporter.get_supported_formats()[format_id]
+	var ext = "fbx" if format_id == 3 else PLATEAUMeshExporter.get_format_extension(format_id)
+	var format_name = "FBX" if format_id == 3 else PLATEAUMeshExporter.get_supported_formats()[format_id]
 	output_file_dialog.filters = PackedStringArray(["*." + ext + " ; " + format_name + " Files"])
 	output_file_dialog.current_file = "export." + ext
 
@@ -1296,7 +1298,7 @@ static func _do_export(
 			var parent_dir = gml_dir.get_base_dir()
 			exporter.texture_directory = parent_dir
 
-			var file_success = exporter.export_to_file(mesh_data, file_output_path, export_format)
+			var file_success = preload("plateau_fbx.gd").new().save(mesh_data, file_output_path) == OK if export_format == 3 else exporter.export_to_file(mesh_data, file_output_path, export_format)
 
 			if file_success:
 				export_count += 1
@@ -1359,7 +1361,7 @@ static func _do_export(
 			var parent_dir = gml_dir.get_base_dir()
 			exporter.texture_directory = parent_dir
 
-		success = exporter.export_to_file(all_mesh_data, output_path, export_format)
+		success = preload("plateau_fbx.gd").new().save(all_mesh_data, output_path) == OK if export_format == 3 else exporter.export_to_file(all_mesh_data, output_path, export_format)
 
 		progress_bar.value = 100
 
