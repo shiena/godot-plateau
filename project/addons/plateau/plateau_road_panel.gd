@@ -7,6 +7,7 @@ const Geometry = preload("plateau_road_geometry.gd")
 const Operations = preload("plateau_road_operations.gd")
 
 const Profile = preload("plateau_road_profile.gd")
+var path_tools := preload("plateau_road_paths.gd").new()
 var section := HFlowContainer.new()
 var section_values := []
 var plugin: EditorPlugin
@@ -203,13 +204,14 @@ func choose(id: int) -> void:
 	var was_disabled := tabs.is_tab_disabled(0)
 	tabs.set_tab_disabled(0, road == null)
 	tabs.set_tab_disabled(1, road == null)
-	if not road:
+	if not road and tabs.get_current_tab_control() != path_tools:
 		tabs.current_tab = 2
 	elif was_disabled:
 		tabs.current_tab = 0
 	_refresh_walks()
 	_select_road(item as PLATEAURnRoad)
 	_sync_section(road)
+	path_tools.sync(item)
 	ids.visible = item != null
 	ids.text = ", ".join(item.get_gml_ids()) if item else ""
 	ids.tooltip_text = ids.text
@@ -294,7 +296,10 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 			_cancel_drag()
 			return true
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-			_edit_shape("Move point")
+			if tabs.get_current_tab_control() == path_tools:
+				path_tools.edit("Move")
+			else:
+				_edit_shape("Move point")
 			_cancel_drag()
 			return true
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
@@ -302,6 +307,9 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed or event.shift_pressed:
 		return false
 	if event.pressed:
+		if tabs.get_current_tab_control() == path_tools and path_tools.way() and handles.begin(camera, event.position, layer, path_tools.way()):
+			path_tools.points.select(handles.index)
+			return true
 		var way := _way()
 		if tabs.current_tab == 0 and way and handles.begin(camera, event.position, layer, way):
 			vertices.select(handles.index)
@@ -396,6 +404,8 @@ func draw_handles(overlay: Control) -> void:
 	var way := _way()
 	if way and tabs.current_tab == 0:
 		handles.draw(overlay, layer, way, vertices.selected)
+	elif tabs.get_current_tab_control() == path_tools:
+		path_tools.draw(overlay)
 
 func _edit_shape(action: String) -> void:
 	if not _way():
@@ -504,6 +514,8 @@ func _setup_operations() -> void:
 		section_values.append(field)
 		section.add_child(field)
 	_button(section, "ApplySection", "Replace section", _operate.bind("Replace section"))
+	path_tools.setup(self)
+	tabs.add_child(path_tools)
 
 func _sync_section(road: PLATEAURnRoad) -> void:
 	tabs.set_tab_disabled(section.get_index(), road == null)

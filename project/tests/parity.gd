@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _profiles() and _tracks() and _history()
+	var ok := _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -69,3 +69,10 @@ func _profiles() -> bool:
 	if road.get_main_lane_count() != 1 or road.get_median_lane() or road.get_sidewalks().size() or not road.get_main_lanes()[0].get_is_reversed():
 		return false
 	return copy.get_main_lane_count() == 2 and copy.get_sidewalks().size() == 1 and is_equal_approx(copy.get_median_lane().calc_width(), 0.5)
+
+func _bend() -> bool:
+	var road := Roads.sample(1).get_roads()[0]
+	const Paths = preload("res://addons/plateau/plateau_road_paths.gd")
+	if not Paths.bend(road, [Vector3.LEFT*10,Vector3(-5,1,1),Vector3.ZERO]):
+		return false
+	return Paths.center(road).get_lerp_point(0.5).y > 0.9

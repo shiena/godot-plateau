@@ -63,7 +63,7 @@ static func _stations(left: PLATEAURnWay, right: PLATEAURnWay) -> Array:
 		var distance := 0.0
 		for i in range(1, way.get_point_count() - 1):
 			distance += way.get_point(i - 1).distance_to(way.get_point(i))
-			offsets[clampf(distance / length, 0.0, 1.0)] = true
+			offsets[snappedf(clampf(distance / length, 0.0, 1.0), 0.00001)] = true
 	var result := offsets.keys()
 	result.sort()
 	return result
@@ -133,11 +133,17 @@ func _update_junction(junction: PLATEAURnIntersection) -> void:
 					outline.append(xz)
 	var triangles := PackedVector3Array()
 	if outline.size() >= 3:
-		var hull := Geometry2D.convex_hull(outline)
-		for i in range(1,hull.size()-2):
-			var a := hull[0]
-			var b := hull[i]
-			var c := hull[i+1]
+		var polygon := heights.keys()
+		var center := Vector2.ZERO
+		for point in polygon:
+			center += point
+		center /= polygon.size()
+		polygon.sort_custom(func(a, b): return (a-center).angle() < (b-center).angle())
+		var indices := Geometry2D.triangulate_polygon(PackedVector2Array(polygon)) if polygon.size() >= 3 else PackedInt32Array()
+		for i in range(0, indices.size(), 3):
+			var a: Vector2 = polygon[indices[i]]
+			var b: Vector2 = polygon[indices[i+1]]
+			var c: Vector2 = polygon[indices[i+2]]
 			_triangle(triangles,Vector3(a.x,heights[a],a.y),Vector3(b.x,heights[b],b.y),Vector3(c.x,heights[c],c.y))
 	_publish(junction,triangles,PackedVector3Array())
 

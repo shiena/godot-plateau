@@ -110,6 +110,17 @@ func _run() -> void:
 	viewport.free()
 	panel.choose(target.model.get_intersections()[0].id)
 	var fork := target.network_data
+	var tool_paths = panel.path_tools
+	for i in tool_paths.entries.size():
+		if tool_paths.entries[i].kind == "track":
+			tool_paths.paths.select(i)
+			tool_paths.sync_points()
+			tool_paths.edit("Block")
+			ok = ok and target.model.get_intersections()[0].get_tracks().size() == 5
+			tool_paths.edit("Allow")
+			ok = ok and target.model.get_intersections()[0].get_tracks().size() == 6
+			ok = ok and history.undo() and history.undo() and target.network_data == fork
+			break
 	panel.convert.pressed.emit()
 	ok = ok and target.network_data == fork and "Cannot convert" in panel.status.text
 	panel.choose(target.model.get_roads()[0].id)
