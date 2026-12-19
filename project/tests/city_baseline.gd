@@ -63,7 +63,7 @@ func _run() -> void:
 			failed = true
 			break
 		if city.get_child_count() == 0:
-			options.reference_point = geo.project(model.get_center_point(9))
+			options.reference_point = model.get_projected_center(9)
 			geo.reference_point = options.reference_point
 		print("extract ", file)
 		var data := model.extract_meshes(options)

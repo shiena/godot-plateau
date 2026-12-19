@@ -18,7 +18,7 @@ func _run() -> void:
 	options.export_appearance = false
 	var geo := PLATEAUGeoReference.new()
 	geo.zone_id = 9
-	options.reference_point = geo.project(model.get_center_point(9))
+	options.reference_point = model.get_projected_center(9)
 	var importer := PLATEAUImporter.new()
 	importer.generate_collision = true
 	var ok := true

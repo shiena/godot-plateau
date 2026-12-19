@@ -6,6 +6,8 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <citygml/citygmllogger.h>
 #include <cmath>
+#include <plateau/dataset/gml_file.h>
+#include <plateau/geometry/geo_reference.h>
 #include <unordered_set>
 #include <unordered_map>
 
@@ -375,6 +377,7 @@ bool PLATEAUCityModel::load(const String &gml_path) {
             return false;
         }
 
+        source_epsg_ = static_cast<int>(plateau::dataset::GmlFile(path).getEpsg());
         gml_path_ = gml_path;
         is_loaded_ = true;
 
@@ -408,6 +411,7 @@ TypedArray<PLATEAUMeshData> PLATEAUCityModel::extract_meshes(const Ref<PLATEAUMe
     try {
         // Get native options
         plateau::polygonMesh::MeshExtractOptions native_options = options->get_native();
+        native_options.epsg_code = source_epsg_;
 
         // Extract meshes
         auto model = plateau::polygonMesh::MeshExtractor::extract(*city_model_, native_options);
@@ -470,7 +474,9 @@ Array PLATEAUCityModel::index_meshes(const Ref<PLATEAUMeshExtractOptions> &optio
     clear_mesh_index();
     ERR_FAIL_COND_V(!is_loaded_ || !city_model_ || options.is_null() || is_processing(), records);
     try {
-        indexed_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, options->get_native());
+        auto native = options->get_native();
+        native.epsg_code = source_epsg_;
+        indexed_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, native);
         ERR_FAIL_COND_V(!indexed_model_, records);
         for (size_t i = 0; i < indexed_model_->getRootNodeCount(); ++i) {
             const auto &lod = indexed_model_->getRootNodeAt(i);
@@ -525,21 +531,29 @@ TypedArray<PLATEAUMeshData> PLATEAUCityModel::convert_mesh_batch(const PackedInt
     return result;
 }
 
-Vector3 PLATEAUCityModel::get_center_point(int coordinate_zone_id) const {
-    ERR_FAIL_COND_V_MSG(!is_loaded_ || city_model_ == nullptr, Vector3(), "CityModel not loaded.");
+Vector3 PLATEAUCityModel::get_source_center() const {
+    ERR_FAIL_COND_V(!is_loaded_ || !city_model_, Vector3());
+    const auto &box = city_model_->getEnvelope();
+    if (!box.validBounds()) return Vector3();
+    const auto p = (box.getLowerBound() + box.getUpperBound()) / 2.0;
+    return Vector3(p.x, p.y, p.z);
+}
 
-    // Get envelope from city model
-    const auto &envelope = city_model_->getEnvelope();
-    TVec3d lower = envelope.getLowerBound();
-    TVec3d upper = envelope.getUpperBound();
-
-    // Calculate center
-    TVec3d center;
-    center.x = (lower.x + upper.x) / 2.0;
-    center.y = (lower.y + upper.y) / 2.0;
-    center.z = (lower.z + upper.z) / 2.0;
-
-    return Vector3(center.x, center.y, center.z);
+Vector3 PLATEAUCityModel::get_projected_center(int zone, int axes, float scale) const {
+    ERR_FAIL_COND_V(!is_loaded_ || !city_model_ || zone < 1 || zone > 19 ||
+            axes < 0 || axes > 3 || !(scale > 0), Vector3());
+    const auto &box = city_model_->getEnvelope();
+    if (!box.validBounds()) return Vector3();
+    // Keep the source coordinates in double precision until after projection.
+    try {
+        plateau::geometry::GeoReference geo(zone, TVec3d(0, 0, 0), scale,
+                static_cast<plateau::geometry::CoordinateSystem>(axes));
+        const auto center = (box.getLowerBound() + box.getUpperBound()) / 2.0;
+        const auto p = geo.convert(center, true, source_epsg_);
+        return Vector3(p.x, p.y, p.z);
+    } catch (const std::exception &e) {
+        ERR_FAIL_V_MSG(Vector3(), String::utf8(e.what()));
+    }
 }
 
 Ref<PLATEAUMeshData> PLATEAUCityModel::convert_node(const plateau::polygonMesh::Node &node, size_t surface_offset) {
@@ -1093,7 +1107,8 @@ void PLATEAUCityModel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("convert_mesh_batch", "indices"), &PLATEAUCityModel::convert_mesh_batch);
     ClassDB::bind_method(D_METHOD("clear_mesh_index"), &PLATEAUCityModel::clear_mesh_index);
     ClassDB::bind_method(D_METHOD("extract_meshes", "options"), &PLATEAUCityModel::extract_meshes);
-    ClassDB::bind_method(D_METHOD("get_center_point", "coordinate_zone_id"), &PLATEAUCityModel::get_center_point);
+    ClassDB::bind_method(D_METHOD("get_source_center"), &PLATEAUCityModel::get_source_center);
+    ClassDB::bind_method(D_METHOD("get_projected_center", "zone", "axes", "scale"), &PLATEAUCityModel::get_projected_center, DEFVAL(3), DEFVAL(1.0f));
 
     // Phase 1: Attribute access methods
     ClassDB::bind_method(D_METHOD("get_city_object_attributes", "gml_id"), &PLATEAUCityModel::get_city_object_attributes);
@@ -1186,6 +1201,7 @@ void PLATEAUCityModel::_extract_model_thread_func() {
     try {
         if (pending_options_.is_valid() && city_model_ != nullptr) {
             plateau::polygonMesh::MeshExtractOptions native_options = pending_options_->get_native();
+            native_options.epsg_code = source_epsg_;
             pending_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, native_options);
         }
     } catch (const std::exception &e) {

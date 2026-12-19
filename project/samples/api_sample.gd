@@ -20,6 +20,7 @@ var pending_options: PLATEAUMeshExtractOptions
 var pending_geo_reference: PLATEAUGeoReference
 var pending_gml_files: Array = []
 var current_gml_index: int = 0
+var origin_ready := false
 var bounds_min: Vector3 = Vector3.INF
 var bounds_max: Vector3 = -Vector3.INF
 var all_gml_files: Array = []  # All GML files for selected packages
@@ -277,6 +278,7 @@ func _on_import_pressed() -> void:
 	# Store GML files for sequential import
 	pending_gml_files = Array(gml_files)
 	current_gml_index = 0
+	origin_ready = false
 
 	# Reset bounds
 	bounds_min = Vector3.INF
@@ -335,10 +337,11 @@ func _on_load_completed(success: bool) -> void:
 		_import_next_gml()
 		return
 
-	# Update geo reference with center point
-	var center = city_model.get_center_point(pending_geo_reference.zone_id)
-	pending_geo_reference.reference_point = center
-	pending_options.reference_point = center
+	if not origin_ready:
+		var center = city_model.get_projected_center(pending_geo_reference.zone_id)
+		pending_geo_reference.reference_point = center
+		pending_options.reference_point = center
+		origin_ready = true
 
 	var progress_text = "(%d/%d)" % [current_gml_index + 1, pending_gml_files.size()]
 	_update_loading("Extracting meshes " + progress_text + "...")

@@ -65,7 +65,7 @@ func _import_gml(path: String) -> void:
 	# メッシュ抽出
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.mesh_granularity = 1  # Primary
 	options.export_appearance = true
 

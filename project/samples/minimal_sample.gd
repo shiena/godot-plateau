@@ -37,7 +37,7 @@ func _load_gml(path: String) -> void:
 	# 2. メッシュ抽出オプションを設定
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.mesh_granularity = 1  # Primary (建物単位)
 	options.export_appearance = true  # テクスチャを含める
 

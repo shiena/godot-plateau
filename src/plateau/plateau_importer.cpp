@@ -43,15 +43,9 @@ bool PLATEAUImporter::import_gml() {
 }
 
 bool PLATEAUImporter::import_from_path(const String &gml_path) {
-    // Clear previous import
-    clear_meshes();
-
-    // Create city model and load GML
-    city_model_.instantiate();
-    if (!city_model_->load(gml_path)) {
-        is_imported_ = false;
-        ERR_FAIL_V_MSG(false, "PLATEAUImporter: Failed to load GML file: " + gml_path);
-    }
+    Ref<PLATEAUCityModel> next;
+    next.instantiate();
+    if (!next->load(gml_path)) return false;
 
     // Ensure options are instantiated
     if (extract_options_.is_null()) {
@@ -62,21 +56,21 @@ bool PLATEAUImporter::import_from_path(const String &gml_path) {
     }
 
     // Update geo reference with center point
-    Vector3 center = city_model_->get_center_point(geo_reference_->get_zone_id());
-    geo_reference_->set_reference_point(center);
+    Vector3 center = next->get_projected_center(geo_reference_->get_zone_id(),
+            geo_reference_->get_coordinate_system(), geo_reference_->get_unit_scale());
+    extract_options_->set_unit_scale(geo_reference_->get_unit_scale());
 
     // Also update extract options reference point
     extract_options_->set_reference_point(center);
     extract_options_->set_coordinate_zone_id(geo_reference_->get_zone_id());
     extract_options_->set_coordinate_system(geo_reference_->get_coordinate_system());
 
-    TypedArray<PLATEAUMeshData> mesh_data_array = city_model_->extract_meshes(extract_options_);
+    auto mesh_data_array = next->extract_meshes(extract_options_);
+    if (mesh_data_array.is_empty()) return false;
 
-    if (mesh_data_array.is_empty()) {
-        UtilityFunctions::print("PLATEAUImporter: No meshes extracted");
-        is_imported_ = true;
-        return true;
-    }
+    clear_meshes();
+    city_model_ = next;
+    geo_reference_->set_reference_point(center);
 
     // Build scene hierarchy (this is in scene tree, so set proper owner)
     build_scene_hierarchy(mesh_data_array, this, get_owner() ? get_owner() : this);

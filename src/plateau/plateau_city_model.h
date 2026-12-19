@@ -181,8 +181,8 @@ public:
     // Extract meshes with given options
     TypedArray<PLATEAUMeshData> extract_meshes(const Ref<PLATEAUMeshExtractOptions> &options);
 
-    // Get center point of the city model
-    Vector3 get_center_point(int coordinate_zone_id) const;
+    Vector3 get_source_center() const;
+    Vector3 get_projected_center(int zone, int axes = 3, float scale = 1.0f) const;
 
     // Phase 1: Get CityObject by GML ID
     Dictionary get_city_object_attributes(const String &gml_id) const;
@@ -210,6 +210,7 @@ private:
     std::shared_ptr<const citygml::CityModel> city_model_;
     String gml_path_;
     bool is_loaded_;
+    int source_epsg_ = plateau::geometry::CoordinateReferenceFactory::default_epsg;
     int log_level_ = LOG_LEVEL_WARNING;  // Default: show warnings and errors
 
     // Async processing state

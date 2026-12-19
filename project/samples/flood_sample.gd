@@ -20,6 +20,7 @@ extends Node3D
 @export_file("*.gml") var flood_gml_path: String = ""
 @export var zone_id: int = 9
 
+var shared_origin := Vector3.INF
 var city_model: PLATEAUCityModel
 
 @onready var camera: Camera3D = $Camera3D
@@ -97,7 +98,9 @@ func _load_building(path: String) -> void:
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	if shared_origin == Vector3.INF:
+		shared_origin = city_model.get_projected_center(zone_id)
+	options.reference_point = shared_origin
 	options.mesh_granularity = 2  # Area (建物を結合して軽量化)
 	options.export_appearance = true
 
@@ -134,7 +137,9 @@ func _load_flood(path: String) -> void:
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	if shared_origin == Vector3.INF:
+		shared_origin = city_model.get_projected_center(zone_id)
+	options.reference_point = shared_origin
 	options.mesh_granularity = 1  # Primary
 	options.export_appearance = false  # 色は自分で設定
 

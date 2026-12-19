@@ -158,7 +158,7 @@ func _on_load_completed(success: bool) -> void:
 	_log("Load completed successfully")
 
 	# Update geo reference with center point
-	var center = city_model.get_center_point(zone_id)
+	var center = city_model.get_projected_center(zone_id)
 	pending_geo_reference.reference_point = center
 	pending_options.reference_point = center
 

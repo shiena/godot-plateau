@@ -107,7 +107,7 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 		return ERR_FILE_CANT_READ
 	if file_index == 0:
 		if local_origin:
-			options.reference_point = _geo.project(model.get_center_point(_geo.zone_id))
+			options.reference_point = model.get_projected_center(_geo.zone_id, _geo.coordinate_system, _geo.unit_scale)
 		_geo.reference_point = options.reference_point
 		var p := _geo.reference_point
 		_catalog.reference_point = {"x": p.x, "y": p.y, "z": p.z}

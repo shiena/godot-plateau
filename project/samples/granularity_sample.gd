@@ -69,7 +69,7 @@ func _import_gml(path: String) -> void:
 	# Atomic粒度で抽出 (後で変換可能)
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	options.reference_point = city_model.get_center_point(zone_id)
+	options.reference_point = city_model.get_projected_center(zone_id)
 	options.mesh_granularity = 0  # Atomic
 	options.export_appearance = true
 

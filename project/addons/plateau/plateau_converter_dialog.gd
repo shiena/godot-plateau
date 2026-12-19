@@ -1348,20 +1348,9 @@ static func _extract_meshes_from_gml(
 
 	var options = PLATEAUMeshExtractOptions.new()
 	options.coordinate_zone_id = zone_id
-	# coordinate_systemはデフォルト（EUN=3）を使用
-	# options.coordinate_system = coordinate_system
-
-	# Transform Type: 0=Local (相対座標), 1=PlaneCartesian (絶対座標)
+	options.coordinate_system = coordinate_system
 	if transform_type == 0:
-		# Local: モデル中心を原点とした相対座標
-		# get_center_point()は緯度・経度を返すので、平面直角座標に変換する
-		var center_latlon = city_model.get_center_point(zone_id)
-		var geo_ref = PLATEAUGeoReference.new()
-		geo_ref.zone_id = zone_id
-		options.reference_point = geo_ref.project(center_latlon)
-	else:
-		# PlaneCartesian: 平面直角座標系の基準点からの絶対座標
-		options.reference_point = Vector3.ZERO
+		options.reference_point = city_model.get_projected_center(zone_id, coordinate_system)
 
 	options.mesh_granularity = granularity
 	options.min_lod = lod_min
@@ -1611,6 +1600,7 @@ static func _do_import(
 			progress_bar.value = 5.0 + 95.0 * done / count)
 		var settings := PLATEAUMeshExtractOptions.new()
 		settings.coordinate_zone_id = zone_id
+		settings.coordinate_system = coordinate_system
 		settings.mesh_granularity = granularity
 		settings.min_lod = lod_min
 		settings.max_lod = lod_max
@@ -1695,7 +1685,7 @@ static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 			push_warning("Could not load " + path)
 			return ERR_FILE_CANT_READ
 		if i == 0 and local:
-			options.reference_point = geo.project(model.get_center_point(geo.zone_id))
+			options.reference_point = model.get_projected_center(geo.zone_id, geo.coordinate_system, geo.unit_scale)
 			root.set_reference_point(options.reference_point)
 			geo = root.get_geo_reference()
 		var data := model.extract_meshes(options)

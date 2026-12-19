@@ -428,6 +428,6 @@ static func create_geo_reference(city_model: PLATEAUCityModel, zone_id: int) -> 
 	var geo_ref := PLATEAUGeoReference.new()
 	geo_ref.zone_id = zone_id
 	if city_model != null and city_model.is_loaded():
-		var center := city_model.get_center_point(zone_id)
+		var center := city_model.get_projected_center(zone_id)
 		geo_ref.reference_point = center
 	return geo_ref

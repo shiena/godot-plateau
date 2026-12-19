@@ -1026,7 +1026,7 @@ func _on_load_gml_pressed() -> void:
 
 		# Get center point from first file for reference
 		if first_file:
-			var center_point = city_model.get_center_point(options.coordinate_zone_id)
+			var center_point = city_model.get_projected_center(options.coordinate_zone_id)
 			options.reference_point = center_point
 			_log("Reference point: " + str(center_point))
 

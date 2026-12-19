@@ -15,7 +15,7 @@ func _init() -> void:
 		return
 	var geo := PLATEAUGeoReference.new()
 	geo.zone_id = 9
-	options.reference_point = geo.project(model.get_center_point(9))
+	options.reference_point = model.get_projected_center(9)
 	var original := _counts(model.extract_meshes(options))
 	var records := model.index_meshes(options)
 	var batches := Partition.partition(records, 4)

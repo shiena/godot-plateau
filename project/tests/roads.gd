@@ -45,7 +45,7 @@ func _init() -> void:
 			quit(1)
 			return
 		if features.is_empty():
-			options.reference_point = PLATEAUGeoReference.new().project(model.get_center_point(9))
+			options.reference_point = model.get_projected_center(9)
 		features.append_array(model.extract_meshes(options))
 	var real := PLATEAURnModel.create_from_mesh_data(features)
 	var connected := 0

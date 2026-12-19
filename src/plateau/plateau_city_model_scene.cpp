@@ -144,8 +144,7 @@ double PLATEAUCityModelScene::get_latitude() const {
     if (geo_reference_.is_null()) {
         return 0.0;
     }
-    Vector3 origin = geo_reference_->get_reference_point();
-    Vector3 lat_lon = geo_reference_->unproject(origin);
+    Vector3 lat_lon = geo_reference_->unproject(Vector3());
     return lat_lon.x;
 }
 
@@ -153,8 +152,7 @@ double PLATEAUCityModelScene::get_longitude() const {
     if (geo_reference_.is_null()) {
         return 0.0;
     }
-    Vector3 origin = geo_reference_->get_reference_point();
-    Vector3 lat_lon = geo_reference_->unproject(origin);
+    Vector3 lat_lon = geo_reference_->unproject(Vector3());
     return lat_lon.y;
 }
 
