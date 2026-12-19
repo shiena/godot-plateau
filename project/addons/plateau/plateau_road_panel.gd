@@ -60,7 +60,7 @@ func setup(editor: EditorPlugin) -> void:
 
 	var body := HSplitContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.custom_minimum_size.y = 155 * EditorInterface.get_editor_scale()
+	body.custom_minimum_size.y = 176 * EditorInterface.get_editor_scale()
 	add_child(body)
 	var browser := VBoxContainer.new()
 	browser.custom_minimum_size.x = 240 * EditorInterface.get_editor_scale()
@@ -79,13 +79,14 @@ func setup(editor: EditorPlugin) -> void:
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(inspector)
 	details.add_theme_font_size_override("font_size", roundi(15 * EditorInterface.get_editor_scale()))
-	var selection_row := HFlowContainer.new()
+	var selection_row := HBoxContainer.new()
 	inspector.add_child(selection_row)
 	selection_row.add_child(details)
 	convert = _button(selection_row, "Convert", "To junction", _operate.bind("Convert"))
 	ids.editable = false
 	ids.placeholder_text = "No source ID"
-	inspector.add_child(ids)
+	ids.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selection_row.add_child(ids)
 	_setup_shape_tools()
 	_setup_operations()
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -164,7 +165,7 @@ func _refresh() -> void:
 		summary.text = "No active road layer"
 		notice("Select an existing road layer or create one in a 3D scene.")
 	else:
-		summary.text = "%s   ·   %d roads   ·   %d junctions" % [layer.name, layer.model.get_road_count(), layer.model.get_intersection_count()]
+		summary.text = "%s   ·   Roads %d   ·   Junctions %d" % [layer.name, layer.model.get_road_count(), layer.model.get_intersection_count()]
 		notice("Select a road or junction. Save the scene to keep your edits.")
 	summary.tooltip_text = summary.text
 	_refresh_list(search.text)
@@ -218,9 +219,11 @@ func choose(id: int) -> void:
 			results.ensure_current_is_visible()
 			break
 	if item is PLATEAURnRoad:
-		details.text = "Road %d   ·   %d lanes   ·   %d sidewalks" % [id, item.get_main_lane_count(), item.get_sidewalks().size()]
+		notice("Drag a boundary point in the 3D view. Press Esc to cancel.")
+		details.text = "Road %d   ·   Lanes %d   ·   Walks %d" % [id, item.get_main_lane_count(), item.get_sidewalks().size()]
 	else:
-		details.text = "Junction %d   ·   %d tracks" % [id, item.get_tracks().size()]
+		notice("Junctions with branches cannot be converted to a road.")
+		details.text = "Junction %d   ·   Tracks %d" % [id, item.get_tracks().size()]
 
 func notice(message: String, warning := false) -> void:
 	status.text = message
@@ -299,18 +302,23 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 			search.clear()
 			_refresh_list("")
 		choose(id)
-		notice("Selected in the 3D view." if id else "Click a road surface or use the list.")
+		if not id:
+			notice("Click a road surface or use the list.")
 	return true
 
 func _setup_shape_tools() -> void:
 	handles.radius *= EditorInterface.get_editor_scale()
 	picking.toggled.connect(func(_on): _cancel_drag())
+	tabs.use_hidden_tabs_for_min_size = false
 	inspector.add_child(tabs)
 	shape_tools.name = "Lane"
 	tabs.add_child(shape_tools)
 	tabs.tab_changed.connect(func(_i): _cancel_drag())
-	var config := HFlowContainer.new()
-	shape_tools.add_child(config)
+	var tools := HFlowContainer.new()
+	tools.name = "Tools"
+	shape_tools.add_child(tools)
+	var config := HBoxContainer.new()
+	tools.add_child(config)
 	config.add_child(lanes)
 	lanes.item_selected.connect(func(_i): _sync_way())
 	sides.add_item("Left edge")
@@ -324,8 +332,9 @@ func _setup_shape_tools() -> void:
 	width.tooltip_text = "Move the selected boundary to this lane width"
 	config.add_child(width)
 	_button(config, "SetWidth", "Set width", _edit_shape.bind("Set width"))
-	var points := HFlowContainer.new()
-	shape_tools.add_child(points)
+	var points := HBoxContainer.new()
+	tools.add_child(points)
+	points.add_child(VSeparator.new())
 	points.add_child(vertices)
 	vertices.item_selected.connect(func(_i): _sync_vertex())
 	_button(points, "InsertPoint", "Insert midpoint", _edit_shape.bind("Insert midpoint"))
@@ -406,7 +415,7 @@ func _edit_shape(action: String) -> void:
 				value[i] = handles.preview
 		valid = Geometry.replace_side(road, way, value)
 	if not valid:
-		notice("Edit rejected. Check for a folded lane or overlapping points.", true)
+		notice("Edit rejected. Check for folds, overlapping points or a sidewalk endpoint.", true)
 		return
 	if commit_model(action, model):
 		vertices.select(mini(i, vertices.item_count - 1))
@@ -434,8 +443,9 @@ func _measure(parent: Control, field: SpinBox, initial: float) -> void:
 	parent.add_child(field)
 
 func _setup_operations() -> void:
-	var split := HFlowContainer.new()
-	shape_tools.add_child(split)
+	var split := HBoxContainer.new()
+	shape_tools.get_node("Tools").add_child(split)
+	split.add_child(VSeparator.new())
 	count.min_value = 2
 	count.max_value = 64
 	count.value = 2
@@ -455,8 +465,9 @@ func _setup_operations() -> void:
 	strip.add_child(walk_segment)
 	_measure(strip, walk_width, 1.5)
 	_button(strip, "AddWalk", "Add segment", _operate.bind("Add sidewalk"))
-	var merge := HFlowContainer.new()
-	sidewalk.add_child(merge)
+	var merge := HBoxContainer.new()
+	strip.add_child(merge)
+	merge.add_child(VSeparator.new())
 	merge.add_child(walks)
 	merge_walk = _button(merge, "MergeWalk", "Join neighbor", _operate.bind("Join sidewalks"))
 

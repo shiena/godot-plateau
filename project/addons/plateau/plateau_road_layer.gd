@@ -43,8 +43,11 @@ func select_item(id: int) -> void:
 	var old := get_surface(selected_id)
 	if old:
 		old.material_overlay = null
+		old.position.y = 0
 	selected_id = id if items.has(id) else 0
 	if selected_id:
+		# Keep the selection visible over coincident pavement at junctions.
+		get_surface(selected_id).position.y = 0.01
 		get_surface(selected_id).material_overlay = _highlight
 
 ## Test pavement faces, ignoring paint and editor overlays. Work in local
