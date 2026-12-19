@@ -333,11 +333,13 @@ Usage:
 
 ## Building
 
+The project pins [godot-cpp 10.0.1-stable](https://github.com/godotengine/godot-cpp/releases/tag/10.0.1-stable). After pulling updates into an existing checkout, run `git submodule update --init godot-cpp`. Both SCons and CMake target the Godot 4.5 API by default to match the add-on’s minimum engine version.
+
 ### Requirements
 
 - Python 3.8+
 - SCons 4.0+
-- CMake 3.17+
+- CMake 3.25+
 - Visual Studio 2022 (Windows) / Ninja + Xcode (macOS)
 - Git
 
@@ -409,7 +411,7 @@ scons platform=linux target=template_release use_clang=yes
 #### Android Build Requirements
 
 - `ANDROID_HOME` or `ANDROID_SDK_ROOT` environment variable set to Android SDK path
-- Android NDK installed (default version: 23.1.7779620)
+- Android NDK installed (default version: 28.1.13356709)
 - Ninja build tool
 
 ```bash
@@ -434,18 +436,18 @@ cd godot-plateau
 #### 2. Build libplateau (first time only)
 
 ```bash
-cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DCMAKE_BUILD_TYPE:STRING="Release" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
-cmake --build build/windows/libplateau --config Release
+cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DPLATEAU_USE_HTTP=OFF -DCMAKE_BUILD_TYPE:STRING="RelWithDebInfo" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
+cmake --build build/windows/libplateau --config RelWithDebInfo --target plateau_combined
 ```
 
 #### 3. Build godot-plateau
 
 ```bash
-cmake -S . -B build -G "Visual Studio 17 2022"
+cmake -S . -B build -G "Visual Studio 17 2022" -DGODOTCPP_TARGET=template_debug
 cmake --build build --config Release
 ```
 
-The built DLL will be copied to `bin/windows/` and `project/bin/windows/`.
+The built DLL will be copied to `build/bin/windows/` and `project/addons/plateau/windows/`.
 
 ## Project Structure
 

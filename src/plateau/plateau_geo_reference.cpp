@@ -1,4 +1,5 @@
 #include "plateau_geo_reference.h"
+#include <godot_cpp/core/math.hpp>
 #include <cmath>
 
 using namespace godot;
@@ -85,7 +86,7 @@ PackedVector2Array PLATEAUGeoReference::map_uvs(const PackedVector3Array &points
         double south, double west, double north, double east) const {
     PackedVector2Array result;
     auto mercator = [](double lat) {
-        return std::asinh(std::tan(CLAMP(lat, -85.05112878, 85.05112878) * Math_PI / 180.0));
+        return std::asinh(std::tan(Math::deg_to_rad(CLAMP(lat, -85.05112878, 85.05112878))));
     };
     const double top = mercator(north);
     const double height = top - mercator(south);

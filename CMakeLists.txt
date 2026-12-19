@@ -86,7 +86,8 @@ if(MSVC)
     endif()
 endif()
 
-# Add godot-cpp subdirectory
+# Match compatibility_minimum in godot-plateau.gdextension.
+set(GODOTCPP_DEFAULT_API_VERSION "4.5")
 add_subdirectory(godot-cpp SYSTEM)
 
 # Add godot-cpp's module path and include the exported functions.

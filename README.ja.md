@@ -335,11 +335,13 @@ CityGMLをプロジェクトにインポートしたり、外部フォーマッ�
 
 ## ビルド方法
 
+[godot-cpp 10.0.1-stable](https://github.com/godotengine/godot-cpp/releases/tag/10.0.1-stable) を使用します。既存の作業環境で更新した場合は `git submodule update --init godot-cpp` を実行します。アドオンの最低対応バージョンに合わせ、SConsとCMakeは既定でGodot 4.5のAPIを使います。
+
 ### 必要条件
 
 - Python 3.8以上
 - SCons 4.0以上
-- CMake 3.17以上
+- CMake 3.25以上
 - Visual Studio 2022 (Windows) / Ninja + Xcode (macOS)
 - Git
 
@@ -411,7 +413,7 @@ scons platform=linux target=template_release use_clang=yes
 #### Androidビルド要件
 
 - `ANDROID_HOME`または`ANDROID_SDK_ROOT`環境変数にAndroid SDKパスを設定
-- Android NDKがインストール済み（デフォルトバージョン: 23.1.7779620）
+- Android NDKがインストール済み（デフォルトバージョン: 28.1.13356709）
 - Ninjaビルドツール
 
 ```bash
@@ -436,18 +438,18 @@ cd godot-plateau
 #### 2. libplateauのビルド（初回のみ）
 
 ```bash
-cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DCMAKE_BUILD_TYPE:STRING="Release" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
-cmake --build build/windows/libplateau --config Release
+cmake -S libplateau -B build/windows/libplateau -G "Visual Studio 17 2022" -DPLATEAU_USE_FBX=OFF -DPLATEAU_USE_HTTP=OFF -DCMAKE_BUILD_TYPE:STRING="RelWithDebInfo" -DBUILD_LIB_TYPE=static -DRUNTIME_LIB_TYPE=MT
+cmake --build build/windows/libplateau --config RelWithDebInfo --target plateau_combined
 ```
 
 #### 3. godot-plateauのビルド
 
 ```bash
-cmake -S . -B build -G "Visual Studio 17 2022"
+cmake -S . -B build -G "Visual Studio 17 2022" -DGODOTCPP_TARGET=template_debug
 cmake --build build --config Release
 ```
 
-ビルドされたDLLは `bin/windows/` と `project/bin/windows/` にコピーされます。
+ビルドされたDLLは `build/bin/windows/` と `project/addons/plateau/windows/` にコピーされます。
 
 ## プロジェクト構造
 

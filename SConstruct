@@ -254,8 +254,8 @@ Run the following command to download godot-cpp:
     git submodule update --init --recursive""")
     sys.exit(1)
 
-# Load godot-cpp environment
-env = SConscript("godot-cpp/SConstruct", {"env": env, "customs": customs})
+# Match compatibility_minimum in godot-plateau.gdextension.
+env = SConscript("godot-cpp/SConstruct", {"env": env, "customs": customs, "api_version": "4.5"})
 
 # Get platform info
 platform = env["platform"]
