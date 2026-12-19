@@ -158,6 +158,114 @@ class TilePlanner:
 				break
 
 
+## Only the scheduler owns worker handles. Its queues stay on the main thread.
+class TileScheduler:
+	var pending := {}
+	var ready := {}
+	var disposals: Array[int] = []
+	var discard := []
+
+	var _state: TileState
+	var _planner: TilePlanner
+
+	func _init(state: TileState, planner: TilePlanner) -> void:
+		_state = state
+		_planner = planner
+
+	func busy() -> bool:
+		return not (pending.is_empty() and ready.is_empty() and discard.is_empty() and disposals.is_empty())
+
+	func finish() -> void:
+		for task in pending.values():
+			task.worker.wait_to_finish()
+		pending.clear()
+		ready.clear()
+		for task in disposals:
+			WorkerThreadPool.wait_for_task_completion(task)
+		disposals.clear()
+		discard.clear()
+
+	func discard_ready(threaded_loading: bool) -> void:
+		if threaded_loading:
+			discard.append_array(ready.values())
+		ready.clear()
+
+	static func _load_scene(path: String) -> PackedScene:
+		return ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+
+	func poll(city: Node3D) -> void:
+		for key in pending.keys():
+			var task: Dictionary = pending[key]
+			var worker: Thread = task.worker
+			if worker.is_alive():
+				continue
+			var packed = worker.wait_to_finish()
+			pending.erase(key)
+			if _planner.wanted.has(key) and city.tile_path(_planner.wanted[key]) == task.path:
+				ready[key] = packed
+			elif packed:
+				discard.append(packed)
+		for key in ready.keys():
+			if not _planner.wanted.has(key):
+				discard.append(ready[key])
+				ready.erase(key)
+
+	func request(city: Node3D, retiring := 0) -> void:
+		# Stop speculative reads while cancelled scenes await disposal.
+		if not discard.is_empty() or _state.resident.size() == _planner.wanted.size():
+			return
+		var levels: bool = city.catalog.get("levels", false)
+		# Prepare only one node-heavy scene at a time. Other slots can still
+		# serve merged tiles, including while a large subtree is being removed.
+		var large_busy := retiring >= LARGE_TILE_NODES
+		if levels:
+			for key in pending.keys() + ready.keys():
+				if int(_planner.wanted.get(key, {}).get("nodes", 0)) >= LARGE_TILE_NODES:
+					large_busy = true
+					break
+		for key in _planner.wanted:
+			if not _state.available(key) or pending.has(key) or ready.has(key):
+				continue
+			# All base tiles precede details. Count outstanding base reads against
+			# the travel limit before dispatching any detail requests.
+			var overview := levels and int(_planner.wanted[key].zoom_level) == 9
+			var limit: int = city.overview_reads if overview else city.parallel_reads
+			if pending.size() + ready.size() >= limit:
+				break
+			if levels and int(_planner.wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
+				if large_busy:
+					continue
+				large_busy = true
+			var path: String = city.tile_path(_planner.wanted[key])
+			var worker := Thread.new()
+			if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
+				pending[key] = {"path":path,"worker":worker}
+			else:
+				ready[key] = null
+
+	static func _drop_references(batch: Array) -> void:
+		# Never clear the dictionaries themselves. Feature queries can retain them.
+		batch.clear()
+
+	func pump_disposal(threaded_loading: bool, parallel_disposals: int) -> void:
+		for i in range(disposals.size() - 1, -1, -1):
+			if WorkerThreadPool.is_task_completed(disposals[i]):
+				WorkerThreadPool.wait_for_task_completion(disposals[i])
+				disposals.remove_at(i)
+		if not threaded_loading:
+			discard.clear()
+			return
+		# Only the task's private wrapper is cleared. Workers never touch
+		# live nodes or the shared queue.
+		while not discard.is_empty() and disposals.size() < parallel_disposals:
+			var batch := [discard.pop_front()]
+			var task := WorkerThreadPool.add_task(_drop_references.bind(batch), false, "PLATEAU tile cleanup")
+			if task >= 0:
+				disposals.append(task)
+			else:
+				_drop_references(batch)
+
+
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
 @export_range(1, 10000) var max_tiles := 128:
@@ -177,12 +285,6 @@ class TilePlanner:
 	set(value):
 		parallel_disposals = clampi(value, 1, 8)
 @export_range(100,50000) var unload_budget := 512
-var _retries := 0
-var _pending := {}
-var _ready_tiles := {}
-var _disposals: Array[int] = []
-var _discard := []
-
 @export var near_distance := 500.0:
 	set(value):
 		near_distance = value
@@ -196,9 +298,11 @@ var _discard := []
 		high_resolution_groups = value
 		_dirty = true
 
+var _retries := 0
 var _planner := TilePlanner.new()
 var _last_position := Vector3.INF
 var _state := TileState.new()
+var _jobs := TileScheduler.new(_state, _planner)
 var _dirty := false
 
 func _ready() -> void:
@@ -211,14 +315,7 @@ func _exit_tree() -> void:
 	finish_reads()
 
 func finish_reads() -> void:
-	for task in _pending.values():
-		task.worker.wait_to_finish()
-	_pending.clear()
-	_ready_tiles.clear()
-	for task in _disposals:
-		WorkerThreadPool.wait_for_task_completion(task)
-	_disposals.clear()
-	_discard.clear()
+	_jobs.finish()
 
 func _process(_delta: float) -> void:
 	if Engine.is_editor_hint() and not preview_in_editor:
@@ -280,31 +377,9 @@ static func _hold_metadata(instance: Node, refs: Array) -> void:
 			if mi.has_meta(key):
 				refs.append(mi.get_meta(key))
 
-static func _drop_references(batch: Array) -> void:
-	# Never clear the dictionaries themselves. Feature queries can retain them.
-	batch.clear()
-
-func _pump_disposal() -> void:
-	for i in range(_disposals.size() - 1, -1, -1):
-		if WorkerThreadPool.is_task_completed(_disposals[i]):
-			WorkerThreadPool.wait_for_task_completion(_disposals[i])
-			_disposals.remove_at(i)
-	if not threaded_loading:
-		_discard.clear()
-		return
-	# Only the task's private wrapper is cleared. Workers never touch
-	# live nodes or the shared queue.
-	while not _discard.is_empty() and _disposals.size() < parallel_disposals:
-		var batch := [_discard.pop_front()]
-		var task := WorkerThreadPool.add_task(_drop_references.bind(batch), false, "PLATEAU tile cleanup")
-		if task >= 0:
-			_disposals.append(task)
-		else:
-			_drop_references(batch)
-
 func _retire(all := false) -> int:
 	# Bound waiting metadata as well as the number of running workers.
-	var slots := parallel_disposals - _discard.size()
+	var slots := parallel_disposals - _jobs.discard.size()
 	if not all and threaded_loading and slots <= 0:
 		return 0
 	var cost := 0
@@ -325,13 +400,8 @@ func _retire(all := false) -> int:
 			break
 	return cost
 
-func _discard_ready() -> void:
-	if threaded_loading:
-		_discard.append_array(_ready_tiles.values())
-	_ready_tiles.clear()
-
 func clear_tiles() -> void:
-	_discard_ready()
+	_jobs.discard_ready(threaded_loading)
 	_state.retry()
 	_last_position = Vector3.INF
 	_planner.wanted.clear()
@@ -343,83 +413,27 @@ func usage() -> Dictionary:
 	return _state.usage()
 
 func is_streaming() -> bool:
-	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _state.retiring.is_empty()
-		or not _discard.is_empty() or not _disposals.is_empty() or (_dirty and _last_position.is_finite())
-		or not _state.matches(_planner.wanted)):
-		return true
-	return false
+	return (_jobs.busy() or not _state.retiring.is_empty()
+		or (_dirty and _last_position.is_finite()) or not _state.matches(_planner.wanted))
 
 func diagnostics() -> Dictionary:
 	var result := usage()
-	result["reading"] = _pending.keys()
-	result["waiting"] = _ready_tiles.keys()
+	result["reading"] = _jobs.pending.keys()
+	result["waiting"] = _jobs.ready.keys()
 	result["wanted"] = _planner.wanted.size()
 	result["requested"] = _planner.wanted.keys()
 	result["resident"] = _state.resident.keys()
 	result["errors"] = _state.failed.keys()
 	result["retries"] = _retries
-	result["discard_batches"] = _discard.size()
-	result["disposing"] = not _disposals.is_empty()
-	result["disposal_tasks"] = _disposals.size()
+	result["discard_batches"] = _jobs.discard.size()
+	result["disposing"] = not _jobs.disposals.is_empty()
+	result["disposal_tasks"] = _jobs.disposals.size()
 	return result
 
-static func _load_scene(path: String) -> PackedScene:
-	return ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
-
-func _poll() -> void:
-	for key in _pending.keys():
-		var task: Dictionary = _pending[key]
-		var worker: Thread = task.worker
-		if worker.is_alive():
-			continue
-		var packed = worker.wait_to_finish()
-		_pending.erase(key)
-		if _planner.wanted.has(key) and tile_path(_planner.wanted[key]) == task.path:
-			_ready_tiles[key] = packed
-		elif packed:
-			_discard.append(packed)
-	for key in _ready_tiles.keys():
-		if not _planner.wanted.has(key):
-			_discard.append(_ready_tiles[key])
-			_ready_tiles.erase(key)
-
-func _request(retiring := 0) -> void:
-	# Stop speculative reads while cancelled scenes await disposal.
-	if not _discard.is_empty() or _state.resident.size() == _planner.wanted.size():
-		return
-	var levels: bool = catalog.get("levels", false)
-	# Prepare only one node-heavy scene at a time. Other slots can still
-	# serve merged tiles, including while a large subtree is being removed.
-	var large_busy := retiring >= LARGE_TILE_NODES
-	if levels:
-		for key in _pending.keys() + _ready_tiles.keys():
-			if int(_planner.wanted.get(key, {}).get("nodes", 0)) >= LARGE_TILE_NODES:
-				large_busy = true
-				break
-	for key in _planner.wanted:
-		if not _state.available(key) or _pending.has(key) or _ready_tiles.has(key):
-			continue
-		# All base tiles precede details. Count outstanding base reads against
-		# the travel limit before dispatching any detail requests.
-		var overview := levels and int(_planner.wanted[key].zoom_level) == 9
-		var limit := overview_reads if overview else parallel_reads
-		if _pending.size() + _ready_tiles.size() >= limit:
-			break
-		if levels and int(_planner.wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
-			if large_busy:
-				continue
-			large_busy = true
-		var path := tile_path(_planner.wanted[key])
-		var worker := Thread.new()
-		if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
-			_pending[key] = {"path":path,"worker":worker}
-		else:
-			_ready_tiles[key] = null
-
 func _service_workers() -> void:
-	_state.collect(_discard)
-	_poll()
-	_pump_disposal()
+	_state.collect(_jobs.discard)
+	_jobs.poll(self)
+	_jobs.pump_disposal(threaded_loading, parallel_disposals)
 
 ## Only instantiate on the main thread. Retiring nodes keep their reservation.
 func step() -> void:
@@ -440,15 +454,15 @@ func step() -> void:
 	var retiring := _retire()
 	_refresh_visibility()
 	if threaded_loading:
-		_request(retiring)
+		_jobs.request(self, retiring)
 	else:
-		_ready_tiles.clear()
+		_jobs.ready.clear()
 	# A packed tile is indivisible. Avoid stacking large subtree deletion
 	# and instantiation in one frame, even when a reader finishes early.
 	if retiring >= LARGE_TILE_NODES:
 		return
 	for key in _planner.wanted:
-		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):
+		if _jobs.pending.has(key) or (threaded_loading and not _jobs.ready.has(key)):
 			continue
 		if not _state.available(key):
 			continue
@@ -457,8 +471,8 @@ func step() -> void:
 			return
 		var instance: Node3D
 		if threaded_loading:
-			instance = _instantiate(_ready_tiles[key])
-			_ready_tiles.erase(key)
+			instance = _instantiate(_jobs.ready[key])
+			_jobs.ready.erase(key)
 			# A threaded read can fail transiently when revisiting a recently unloaded scene.
 			if not instance and FileAccess.file_exists(tile_path(tile)):
 				_retries += 1

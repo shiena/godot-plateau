@@ -44,11 +44,11 @@ func _replan() -> bool:
 	var packed := PackedScene.new()
 	packed.pack(next)
 	next.free()
-	city._ready_tiles["next"] = packed
+	city._jobs.ready["next"] = packed
 	city._planner.wanted["next"] = {"address":"next", "nodes":1}
 	city.step()
 	var ok := block.is_queued_for_deletion() and not city._state.resident.has("next")
-	ok = ok and city.usage().nodes == 151 and city._ready_tiles.has("next")
+	ok = ok and city.usage().nodes == 151 and city._jobs.ready.has("next")
 	# Change direction after scheduling deletion but before the next integration.
 	var stale: WeakRef = weakref(packed)
 	packed = null
@@ -137,25 +137,25 @@ func _read_limits() -> bool:
 	for i in 8:
 		var key := "missing_tile_%d" % i
 		city._planner.wanted[key] = {"address":key, "zoom_level":9 if i < 4 else 11}
-	city._request()
-	var ok := city._ready_tiles.size() == 4 and not city._ready_tiles.has("missing_tile_4")
+	city._jobs.request(city)
+	var ok := city._jobs.ready.size() == 4 and not city._jobs.ready.has("missing_tile_4")
 	for i in 3:
 		var key := "missing_tile_%d" % i
-		city._ready_tiles.erase(key)
+		city._jobs.ready.erase(key)
 		city._planner.wanted.erase(key)
-	city._request()
-	ok = ok and city._ready_tiles.size() == 2 and city._ready_tiles.has("missing_tile_4")
+	city._jobs.request(city)
+	ok = ok and city._jobs.ready.size() == 2 and city._jobs.ready.has("missing_tile_4")
 	city._planner.wanted.erase("missing_tile_3")
-	city._ready_tiles.clear()
+	city._jobs.ready.clear()
 	city._planner.wanted["missing_tile_4"].nodes = 1906
 	city._planner.wanted["missing_tile_5"].nodes = 1110
 	city._planner.wanted["missing_tile_6"].nodes = 3
 	city._planner.wanted["missing_tile_7"].nodes = 3
-	city._request()
-	ok = ok and city._ready_tiles.keys() == ["missing_tile_4", "missing_tile_6"]
-	city._ready_tiles.clear()
-	city._request(150)
-	ok = ok and city._ready_tiles.keys() == ["missing_tile_6", "missing_tile_7"]
+	city._jobs.request(city)
+	ok = ok and city._jobs.ready.keys() == ["missing_tile_4", "missing_tile_6"]
+	city._jobs.ready.clear()
+	city._jobs.request(city, 150)
+	ok = ok and city._jobs.ready.keys() == ["missing_tile_6", "missing_tile_7"]
 	city.free()
 	return ok
 
