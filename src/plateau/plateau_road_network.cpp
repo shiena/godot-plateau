@@ -1155,27 +1155,54 @@ Ref<PLATEAURnTrack> PLATEAURnIntersection::find_track(const Ref<PLATEAURnWay> &f
     return Ref<PLATEAURnTrack>();
 }
 
+static Vector3 lane_heading(const Ref<PLATEAURnIntersectionEdge> &edge, bool inbound) {
+    const auto lanes = edge->get_connected_lanes();
+    if (lanes.is_empty()) return {};
+    Ref<PLATEAURnLane> lane = lanes[0];
+    const bool end = edge->get_border()->is_same_line_reference(lane->get_next_border());
+    Vector3 tangent;
+    for (const auto &side : {lane->get_left_way(), lane->get_right_way()}) {
+        if (side.is_null() || side->get_point_count() < 2) continue;
+        const int i = end ? side->get_point_count() - 1 : 0;
+        tangent += (side->get_point(i) - side->get_point(end ? i - 1 : 1)).normalized();
+    }
+    return (inbound ? tangent : -tangent).normalized();
+}
+
+static PLATEAURnTurnType classify_turn(Vector3 from, Vector3 to) {
+    from.y = to.y = 0;
+    if (from.is_zero_approx() || to.is_zero_approx()) return TURN_STRAIGHT;
+    const auto angle = Math::rad_to_deg(Math::atan2(from.cross(to).y, from.dot(to)));
+    const auto magnitude = Math::abs(angle);
+    if (magnitude < 22.5f) return TURN_STRAIGHT;
+    if (magnitude < 67.5f) return angle > 0 ? TURN_LEFT_FRONT : TURN_RIGHT_FRONT;
+    if (magnitude < 112.5f) return angle > 0 ? TURN_LEFT : TURN_RIGHT;
+    if (magnitude < 157.5f) return angle > 0 ? TURN_LEFT_BACK : TURN_RIGHT_BACK;
+    return TURN_U_TURN;
+}
+
 void PLATEAURnIntersection::build_tracks() {
     tracks_.clear();
-
-    TypedArray<PLATEAURnIntersectionEdge> borders = get_borders();
-
-    // Create track for each pair of borders
-    for (int i = 0; i < borders.size(); i++) {
-        Ref<PLATEAURnIntersectionEdge> from_edge = borders[i];
-        if (!(from_edge->get_flow_type() & FLOW_INBOUND)) continue;
-        for (int j = 0; j < borders.size(); j++) {
-            if (i == j) continue;
-
-            Ref<PLATEAURnIntersectionEdge> to_edge = borders[j];
-            if (to_edge->get_road() == from_edge->get_road() || !(to_edge->get_flow_type() & FLOW_OUTBOUND)) continue;
-
+    auto borders = get_borders();
+    for (int i = 0; i < borders.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> from = borders[i];
+        if (!(from->get_flow_type() & FLOW_INBOUND)) continue;
+        const auto heading = lane_heading(from, true);
+        for (int j = 0; j < borders.size(); ++j) {
+            Ref<PLATEAURnIntersectionEdge> to = borders[j];
+            if (to->get_road() == from->get_road() || !(to->get_flow_type() & FLOW_OUTBOUND)) continue;
+            const auto exit = lane_heading(to, false);
+            const auto reach = from->calc_center().distance_to(to->calc_center()) * 0.3f;
+            Ref<Curve3D> curve;
+            curve.instantiate();
+            curve->add_point(from->calc_center(), Vector3(), heading * reach);
+            curve->add_point(to->calc_center(), -exit * reach, Vector3());
             Ref<PLATEAURnTrack> track;
             track.instantiate();
-            track->set_from_border(from_edge->get_border());
-            track->set_to_border(to_edge->get_border());
-            track->build_spline();
-
+            track->set_from_border(from->get_border());
+            track->set_to_border(to->get_border());
+            track->set_spline(curve);
+            track->set_turn_type(classify_turn(heading, exit));
             add_track(track);
         }
     }

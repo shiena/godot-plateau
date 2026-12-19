@@ -67,6 +67,13 @@ func split_lane() -> bool:
 func split_by_width() -> bool:
 	var model := Roads.sample(2)
 	var ok := model.split_lanes_by_width(0.0) == 0 and model.split_lanes_by_width(NAN) == 0
+	var loop := Roads.sample(1)
+	var loop_road := loop.get_roads()[0]
+	var loop_junction := PLATEAURnIntersection.new()
+	loop.add_intersection(loop_junction)
+	loop_road.set_prev(loop_junction)
+	loop_road.set_next(loop_junction)
+	ok = ok and loop.split_lanes_by_width(2.0) == 0 and loop_road.get_main_lane_count() == 1
 	ok = ok and model.split_lanes_by_width(2.0) == 2 and model.split_lanes_by_width(2.0) == 0
 	var road := model.get_roads()[0]
 	var east := model.get_roads()[1]
@@ -82,6 +89,8 @@ func split_by_width() -> bool:
 	for edge in node.get_edges():
 		ok = ok and edge.get_connected_lanes().size() == 1
 	var west := saved.get_roads()[0].get_main_lanes()
+	var turn := node.find_track(west[0].get_next_border(), saved.get_roads()[2].get_main_lanes()[0].get_prev_border())
+	ok = ok and turn != null and turn.get_turn_type() == PLATEAURnTrack.TURN_RIGHT
 	ok = ok and west[0].get_next_lanes().size() == 2 and west[1].get_prev_lanes().size() == 2
 	var viewer := Display.new()
 	viewer.regenerate(saved, PackedInt64Array(), Display.Crosswalk.ALL)
@@ -183,6 +192,9 @@ func make_junction() -> bool:
 	ok = ok and node != null and node.id == mid.id and node.gml_id == mid.gml_id
 	ok = ok and mid.get_next() == null and west.get_next() == node and east.get_prev() == node
 	ok = ok and node.get_edges().size() == 6 and node.get_tracks().size() == 2
+	for track in node.get_tracks():
+		var heading := track.get_to_border().get_lerp_point(0.5) - track.get_from_border().get_lerp_point(0.5)
+		ok = ok and track.get_spline().get_point_out(0).normalized().dot(heading.normalized()) > 0.99
 	ok = ok and west.get_main_lanes()[0].get_next_lanes() == [east.get_main_lanes()[0]]
 	ok = ok and model.convert_road_to_intersection(mid) == null
 	ok = ok and model.convert_road_to_intersection(west) == null

@@ -1,9 +1,8 @@
 #include "plateau_road_network.h"
 
 #include <algorithm>
-#include <map>
-#include <vector>
 #include <set>
+#include <vector>
 
 namespace godot {
 namespace {
@@ -28,6 +27,7 @@ Way oriented(const Way &way, const Vector3 &start, const Vector3 &end) {
     const auto a = end_point(way, false), b = end_point(way, true);
     return (b - a).dot(end - start) < 0 ? way->reversed_way() : way;
 }
+
 // Bound allocations before turning a user-supplied count into geometry and tracks.
 constexpr int MAX_LANES = 64;
 
@@ -383,6 +383,8 @@ Road bridge_arms(const Section &a, const Section &b) {
 }
 
 bool plan_split(const Group &group, float width, std::vector<Lanes> &plan) {
+    const auto prev = group.front().neighbor(false);
+    if (prev.is_valid() && prev == group.back().neighbor(true)) return false;
     const int count = group.front().road->get_main_lane_count();
     if (count < 1 || count > MAX_LANES) return false;
     std::vector<int> counts(count, MAX_LANES + 1);
