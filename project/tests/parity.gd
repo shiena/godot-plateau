@@ -64,10 +64,11 @@ func _profiles() -> bool:
 		"b": {"kind": "中央帯", "area": 5.0}})
 	var copy := PLATEAURnModel.deserialize(model.serialize()).get_roads()[0]
 	var view := Layer.new()
+	view.median_height = 0.27
 	view.regenerate(model)
 	var high := view.get_surface(road.id).mesh.get_aabb().end.y
 	view.free()
-	if high < 0.19 or not Profile.configure(road, 0, 1, 0, 0, 0):
+	if not is_equal_approx(high,0.27) or not Profile.configure(road, 0, 1, 0, 0, 0):
 		return false
 	if road.get_main_lane_count() != 1 or road.get_median_lane() or road.get_sidewalks().size() or not road.get_main_lanes()[0].get_is_reversed():
 		return false
@@ -238,12 +239,29 @@ func _terrain() -> bool:
 
 func _fbx() -> bool:
 	var strip := Roads.strip("road",Vector3.ZERO,Vector3.RIGHT*10)
+	var arrays := strip.mesh.surface_get_arrays(0)
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN])
+	strip.mesh.clear_surfaces()
+	strip.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var image := Image.create(4,4,false,Image.FORMAT_RGBA8)
+	image.fill(Color.CORAL)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(image)
+	strip.mesh.surface_set_material(0,mat)
 	var path := "user://strip.fbx"
 	var exporter := preload("res://addons/plateau/plateau_fbx.gd").new()
 	if exporter.save([strip],path) != OK:
 		return false
+	# Register the exported PNG as the editor import pass would do.
+	var texture_path := path.get_basename()+"_110.png"
+	var pixels := Image.load_from_file(texture_path)
+	if not pixels or pixels.get_size() != Vector2i(4,4):
+		return false
+	var texture := ImageTexture.create_from_image(pixels)
+	texture.take_over_path(texture_path)
 	var doc := FBXDocument.new()
 	var state := FBXState.new()
+	state.handle_binary_image = GLTFState.HANDLE_BINARY_EMBED_AS_UNCOMPRESSED
 	if doc.append_from_file(path,state) != OK:
 		return false
 	var scene := doc.generate_scene(state)
@@ -251,5 +269,8 @@ func _fbx() -> bool:
 		return false
 	var meshes := scene.find_children("*","MeshInstance3D",true,false)
 	var ok: bool = meshes.size() == 1 and meshes[0].mesh.get_faces().size() == 6 and is_equal_approx(meshes[0].mesh.get_aabb().size.x,10)
+	if ok:
+		var material: StandardMaterial3D = meshes[0].get_active_material(0)
+		ok = material != null and material.albedo_texture != null
 	scene.free()
 	return ok
