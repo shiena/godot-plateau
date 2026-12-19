@@ -106,4 +106,9 @@
 			Lane attributes (bitmask of PLATEAURnLaneAttribute).
 		</member>
 	</members>
+	<constants>
+		<constant name="LANE_ATTR_ONE_WAY" value="16">
+			Restrict a single-lane road to the direction of this lane. Without this flag, traffic on a single lane may travel in either direction.
+		</constant>
+	</constants>
 </class>

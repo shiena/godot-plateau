@@ -23,6 +23,13 @@
 				Convert local 3D coordinates to geographic coordinates (latitude, longitude, height).
 			</description>
 		</method>
+		<method name="unproject_wgs84" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<param index="0" name="xyz" type="Vector3" />
+			<description>
+				Returns longitude, latitude and height in GeoJSON order. The array retains double precision for the projected location.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="zone_id" type="int" setter="set_zone_id" getter="get_zone_id" default="9">

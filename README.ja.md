@@ -22,6 +22,8 @@
 - UV座標によるRaycastベースのCityObject識別
 - カメラ距離に基づく動的タイル読み込み
 - 道路ネットワークデータ構造（車線、交差点、歩道）
+- [道路・信号の編集とGeoJSON出力](docs/road-editor.ja.md)
+- [サーバー取り込み、属性別マテリアル、地形変換、FBX出力](docs/parity.ja.md)
 - 日本語表示名付きCityObjectType階層
 - GMLファイルメタデータアクセス（グリッドコード、EPSG、地物タイプ）
 - PLATEAUInstancedCityModelによる構造化された都市モデルインポート
