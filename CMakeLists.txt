@@ -12,14 +12,16 @@
 # Note: SCons build (SConstruct) is recommended as it automatically builds libplateau.
 #       CMake requires pre-built libplateau library.
 
-cmake_minimum_required(VERSION 3.17)
-
-# Silence unused variable warning when specified from toolchain
-if(CMAKE_C_COMPILER)
-endif()
+cmake_minimum_required(VERSION 3.25)
+project(godot-plateau
+    VERSION 1.0
+    DESCRIPTION "PLATEAU SDK for Godot - GDExtension for 3D city model data"
+    HOMEPAGE_URL "https://github.com/shiena/godot-plateau"
+    LANGUAGES CXX
+)
 
 set(LIBNAME "godot-plateau" CACHE STRING "The name of the library")
-set(GODOT_PROJECT_DIR "demo" CACHE STRING "The directory of a Godot project folder")
+set(GODOT_PROJECT_DIR "project" CACHE STRING "The directory of a Godot project folder")
 
 # libplateau settings - path to pre-built library (platform-specific defaults)
 if(WIN32)
@@ -71,6 +73,19 @@ if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/godot-cpp/src")
     )
 endif()
 
+# The Windows libplateau archive built by SCons uses the static runtime.
+if(MSVC)
+    set(GODOTCPP_USE_STATIC_CPP ON CACHE BOOL "Match libplateau's runtime")
+    if(GODOTCPP_USE_STATIC_CPP)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    if(CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
+        set(CMAKE_SYSTEM_PROCESSOR "AMD64")
+    elseif(CMAKE_VS_PLATFORM_NAME STREQUAL "ARM64")
+        set(CMAKE_SYSTEM_PROCESSOR "ARM64")
+    endif()
+endif()
+
 # Add godot-cpp subdirectory
 add_subdirectory(godot-cpp SYSTEM)
 
@@ -82,43 +97,12 @@ include(GodotCPPModule)
 get_target_property(GODOTCPP_SUFFIX godot::cpp GODOTCPP_SUFFIX)
 get_target_property(GODOTCPP_PLATFORM godot::cpp GODOTCPP_PLATFORM)
 
-# Now we can specify our own project
-project(godot-plateau
-    VERSION 1.0
-    DESCRIPTION "PLATEAU SDK for Godot - GDExtension for 3D city model data"
-    HOMEPAGE_URL "https://github.com/shiena/godot-plateau"
-    LANGUAGES CXX
-)
-
 add_library(${LIBNAME} SHARED)
 
-target_sources(${LIBNAME}
-    PRIVATE
-    src/register_types.cpp
-    src/register_types.h
-    src/plateau/plateau_geo_reference.cpp
-    src/plateau/plateau_geo_reference.h
-    src/plateau/plateau_mesh_extract_options.cpp
-    src/plateau/plateau_mesh_extract_options.h
-    src/plateau/plateau_city_model.cpp
-    src/plateau/plateau_city_model.h
-    src/plateau/plateau_importer.cpp
-    src/plateau/plateau_importer.h
-    src/plateau/plateau_terrain.cpp
-    src/plateau/plateau_terrain.h
-    src/plateau/plateau_height_map_aligner.cpp
-    src/plateau/plateau_height_map_aligner.h
-    src/plateau/plateau_material_adjuster.cpp
-    src/plateau/plateau_material_adjuster.h
-    src/plateau/plateau_dataset_source.cpp
-    src/plateau/plateau_dataset_source.h
-    src/plateau/plateau_granularity_converter.cpp
-    src/plateau/plateau_granularity_converter.h
-    src/plateau/plateau_mesh_exporter.cpp
-    src/plateau/plateau_mesh_exporter.h
-    src/plateau/plateau_basemap.cpp
-    src/plateau/plateau_basemap.h
-)
+# Match the extension source directories used by SCons.
+file(GLOB SDK_SOURCES CONFIGURE_DEPENDS "src/*.cpp" "src/plateau/*.cpp")
+target_sources(${LIBNAME} PRIVATE ${SDK_SOURCES})
+target_include_directories(${LIBNAME} PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 # Fetch a list of the xml files to use for documentation and add to our target
 file(GLOB_RECURSE DOC_XML LIST_DIRECTORIES NO CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/doc_classes/*.xml")
@@ -248,20 +232,31 @@ set_property(TARGET ${LIBNAME} PROPERTY CXX_STANDARD 17)
 
 # Suppress warnings from libplateau headers
 if(MSVC)
-    target_compile_options(${LIBNAME} PRIVATE /wd4251 /wd4275)
+    target_compile_options(${LIBNAME} PRIVATE /wd4251 /wd4275 /EHsc)
 else()
     target_compile_options(${LIBNAME} PRIVATE -Wno-deprecated-declarations -Wno-switch -fexceptions)
 endif()
 
+if(ANDROID)
+    set(SDK_PREFIX "lib")
+endif()
 set_target_properties(${LIBNAME}
     PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "$<1:${PROJECT_SOURCE_DIR}/bin/${GODOTCPP_PLATFORM}>"
-    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${PROJECT_BINARY_DIR}/bin/${GODOTCPP_PLATFORM}>"
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${PROJECT_BINARY_DIR}/bin/${GODOTCPP_PLATFORM}>"
+    PREFIX "${SDK_PREFIX}"
     OUTPUT_NAME "${LIBNAME}${GODOTCPP_SUFFIX}"
 )
 
-set(GODOT_PROJECT_BINARY_DIR "${PROJECT_SOURCE_DIR}/${GODOT_PROJECT_DIR}/bin/${GODOTCPP_PLATFORM}")
+get_filename_component(SDK_PROJECT "${GODOT_PROJECT_DIR}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+set(GODOT_PROJECT_BINARY_DIR "${SDK_PROJECT}/addons/plateau/${GODOTCPP_PLATFORM}")
+if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    get_target_property(SDK_ARCH godot::cpp GODOTCPP_ARCH)
+    string(APPEND GODOT_PROJECT_BINARY_DIR "/${SDK_ARCH}")
+endif()
 
 add_custom_command(TARGET ${LIBNAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${LIBNAME}>" "${GODOT_PROJECT_BINARY_DIR}/$<TARGET_FILE_NAME:${LIBNAME}>"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GODOT_PROJECT_BINARY_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${LIBNAME}>" "${GODOT_PROJECT_BINARY_DIR}/$<TARGET_FILE_NAME:${LIBNAME}>"
+    VERBATIM
 )
