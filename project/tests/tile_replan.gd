@@ -31,8 +31,10 @@ func _run() -> void:
 	ok = ok and city.usage().tiles == 1 and city.usage().nodes <= 4
 	var directory: String = city.directory
 	var saved := FileAccess.get_sha256(entry)
+	city.max_parallel_jobs = 3
 	var script = city.get_script()
 	ok = ok and Writer.refresh_runtime(city) == OK
+	ok = ok and city.max_parallel_jobs == 3
 	ok = ok and city.get_script() != script and city.directory == directory and city.max_nodes == 4
 	ok = ok and FileAccess.get_sha256(entry) == saved
 	await process_frame

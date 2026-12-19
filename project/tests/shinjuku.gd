@@ -25,6 +25,8 @@ var features := {}
 var ok := true
 var peak_nodes := 0
 var peak_tiles := 0
+var peak_jobs := 0
+var job_limit := 0
 var overview_tiles := 0
 var video := 0
 var max_frame_usec := 0
@@ -109,6 +111,9 @@ func _move(target: Vector3, returning := false) -> void:
 					first_visible = post_draw - started
 					break
 		peak_tiles = maxi(usage.tiles, peak_tiles)
+		if job_limit:
+			peak_jobs = maxi(peak_jobs, city.diagnostics().active_jobs)
+			ok = ok and peak_jobs <= job_limit
 		peak_nodes = maxi(usage.nodes, peak_nodes)
 		video = maxi(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED))
 		ok = ok and peak_tiles <= city.max_tiles and peak_nodes <= city.max_nodes and usage.failed == 0
@@ -165,6 +170,10 @@ func _run() -> void:
 			city.overview_reads = clampi(arg.trim_prefix("--overview-reads=").to_int(), 1, 8)
 		if arg.begins_with("--disposals=") and "parallel_disposals" in city:
 			city.parallel_disposals = clampi(arg.trim_prefix("--disposals=").to_int(), 1, 8)
+		if arg.begins_with("--jobs=") and "max_parallel_jobs" in city:
+			city.max_parallel_jobs = arg.trim_prefix("--jobs=").to_int()
+	if "max_parallel_jobs" in city:
+		job_limit = city.max_parallel_jobs
 	if "parallel_reads" in city:
 		print("parallel_reads=",city.parallel_reads, " overview_reads=",city.get("overview_reads"))
 	if "parallel_disposals" in city:
@@ -215,6 +224,8 @@ func _run() -> void:
 	print("peak_tiles=",peak_tiles," peak_nodes=",peak_nodes," static_peak=",OS.get_static_memory_peak_usage(),
 		" video_peak=",video, " longest_frame_us=",max_frame_usec, " ok=",ok)
 	if city.has_method("diagnostics"):
+		if job_limit:
+			print("peak_jobs=", peak_jobs, " limit=", job_limit)
 		print("read_retries=", city.diagnostics().retries)
 	city.free()
 	clock.free()

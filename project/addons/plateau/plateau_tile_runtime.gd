@@ -194,6 +194,9 @@ class TileScheduler:
 		_state = state
 		_planner = planner
 
+	func active_count() -> int:
+		return pending.size() + disposals.size()
+
 	func busy() -> bool:
 		return not (pending.is_empty() and ready.is_empty() and discard.is_empty() and disposals.is_empty())
 
@@ -253,7 +256,7 @@ class TileScheduler:
 			# the travel limit before dispatching any detail requests.
 			var overview := levels and int(_planner.wanted[key].zoom_level) == 9
 			var limit: int = city.overview_reads if overview else city.parallel_reads
-			if pending.size() + ready.size() >= limit:
+			if active_count() >= city.max_parallel_jobs or pending.size() + ready.size() >= limit:
 				break
 			if levels and int(_planner.wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
 				if large_busy:
@@ -270,7 +273,7 @@ class TileScheduler:
 		# Never clear the dictionaries themselves. Feature queries can retain them.
 		batch.clear()
 
-	func pump_disposal(threaded_loading: bool, parallel_disposals: int) -> void:
+	func pump_disposal(threaded_loading: bool, parallel_disposals: int, max_jobs: int) -> void:
 		for i in range(disposals.size() - 1, -1, -1):
 			if WorkerThreadPool.is_task_completed(disposals[i]):
 				WorkerThreadPool.wait_for_task_completion(disposals[i])
@@ -280,7 +283,7 @@ class TileScheduler:
 			return
 		# Only the task's private wrapper is cleared. Workers never touch
 		# live nodes or the shared queue.
-		while not discard.is_empty() and disposals.size() < parallel_disposals:
+		while not discard.is_empty() and disposals.size() < parallel_disposals and active_count() < max_jobs:
 			var batch := [discard.pop_front()]
 			var task := WorkerThreadPool.add_task(_drop_references.bind(batch), false, "PLATEAU tile cleanup")
 			if task >= 0:
@@ -424,6 +427,10 @@ class TileLifecycle:
 @export_range(1,8) var parallel_disposals := 5:
 	set(value):
 		parallel_disposals = clampi(value, 1, 8)
+## Shared admission limit. Existing jobs finish when this is lowered.
+@export_range(1, 16) var max_parallel_jobs := 7:
+	set(value):
+		max_parallel_jobs = clampi(value, 1, 16)
 @export_range(100,50000) var unload_budget := 512
 @export var near_distance := 500.0:
 	set(value):
@@ -515,12 +522,13 @@ func diagnostics() -> Dictionary:
 	result["discard_batches"] = _jobs.discard.size()
 	result["disposing"] = not _jobs.disposals.is_empty()
 	result["disposal_tasks"] = _jobs.disposals.size()
+	result["active_jobs"] = _jobs.active_count()
 	return result
 
 func _service_workers() -> void:
 	_state.collect(_jobs.discard)
 	_jobs.poll(self)
-	_jobs.pump_disposal(threaded_loading, parallel_disposals)
+	_jobs.pump_disposal(threaded_loading, parallel_disposals, max_parallel_jobs)
 
 ## Only instantiate on the main thread. Retiring nodes keep their reservation.
 func step() -> void:

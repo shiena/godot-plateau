@@ -6,6 +6,8 @@ func _init() -> void:
 
 func _consistent(city: Node) -> bool:
 	var d: Dictionary = city.diagnostics()
+	if d.active_jobs != d.reading.size() + d.disposal_tasks or d.active_jobs > city.max_parallel_jobs:
+		return false
 	if d.nodes > city.max_nodes or d.tiles > city.max_tiles or d.failed:
 		return false
 	if d.tiles != d.resident.size() + d.retiring:
@@ -36,6 +38,7 @@ func _run() -> void:
 	for iteration in 3:
 		var city = entry.instantiate()
 		city.auto_update = false
+		city.max_parallel_jobs = iteration + 1
 		city.max_tiles = 10
 		city.max_nodes = 2000
 		root.add_child(city)

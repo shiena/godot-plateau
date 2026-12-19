@@ -151,6 +151,8 @@ static func refresh_runtime(root: Node3D) -> Error:
 			settings.overview_reads = root.get("overview_reads")
 		if "parallel_disposals" in root:
 			settings.parallel_disposals = root.get("parallel_disposals")
+		if "max_parallel_jobs" in root:
+			settings.max_parallel_jobs = root.get("max_parallel_jobs")
 		if root.get("unload_budget") != null:
 			settings.unload_budget = root.get("unload_budget")
 	if DisplayServer.get_name() == "headless":
