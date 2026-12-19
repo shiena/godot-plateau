@@ -95,6 +95,43 @@ func _parallel_release() -> bool:
 	city.free()
 	return ok and retained.attributes.name == "Building B"
 
+func _mixed_release() -> bool:
+	var city := Runtime.new()
+	city.auto_update = false
+	root.add_child(city)
+	city.set_process(false)
+	city.threaded_loading = true
+	city.parallel_disposals = 2
+	city.unload_budget = 128
+	var retained := {"attributes":{"name":"Building C"}}
+	var refs := [_tile(city,"large",retained)]
+	var large: Node = city._loaded["large"]
+	for i in 150:
+		large.add_child(Node3D.new())
+	large.set_meta("plateau_cost",152)
+	city._reserved_nodes += 150
+	for key in ["small_a","small_b","small_c"]:
+		refs.append(_tile(city,key,retained))
+	city.step()
+	city.step()
+	var queued := 0
+	for block in city.get_children():
+		if block.is_queued_for_deletion():
+			queued += 1
+	var ok := queued == 2 and not large.is_queued_for_deletion()
+	ok = ok and city.usage().nodes == 158 and city.usage().tiles == 4
+	await process_frame
+	city.step()
+	ok = ok and city.diagnostics().disposal_workers == 2 and city.usage().nodes == 154
+	# Close while references are still in flight and more nodes await deletion.
+	city.clear_tiles()
+	await process_frame
+	ok = ok and city.usage().nodes == 0 and city.is_streaming()
+	city.free()
+	for ref in refs:
+		ok = ok and not ref.get_ref()
+	return ok and retained.attributes.name == "Building C"
+
 func _read_limits() -> bool:
 	var city := Runtime.new()
 	city.parallel_reads = 2
@@ -154,6 +191,7 @@ func _run() -> void:
 	await process_frame
 	city.free()
 	ok = ok and retained.attributes.name == "Building A"
+	ok = await _mixed_release() and ok
 	ok = await _parallel_release() and ok
 	ok = await _replan() and ok
 	ok = ok and _read_limits()

@@ -217,22 +217,24 @@ func _pump_disposal() -> void:
 
 func _retire(all := false) -> int:
 	# Bound waiting metadata as well as the number of running workers.
-	if not all and not _discard.is_empty():
+	var slots := parallel_disposals - _discard.size()
+	if not all and threaded_loading and slots <= 0:
 		return 0
 	var cost := 0
-	var scheduled := 0
 	for entry in _retiring.values():
 		var instance: Node = entry[0].get_ref()
-		if not instance or instance.is_queued_for_deletion():
+		if not instance:
 			continue
 		if not all and cost and cost + entry[1] > unload_budget:
 			break
-		if threaded_loading:
-			_hold_metadata(instance, entry[2])
-		instance.queue_free()
+		if not instance.is_queued_for_deletion():
+			if threaded_loading:
+				_hold_metadata(instance, entry[2])
+			instance.queue_free()
+		# A second step in the same frame still consumes these reservations.
 		cost += int(entry[1])
-		scheduled += 1
-		if not all and threaded_loading and scheduled >= parallel_disposals:
+		slots -= 1
+		if not all and threaded_loading and slots <= 0:
 			break
 	return cost
 
@@ -352,9 +354,17 @@ func step() -> void:
 	_service_workers()
 	if _dirty and _last_position.is_finite():
 		_plan(_last_position)
-	for key in _loaded.keys():
+	var leaving := []
+	for key in _loaded:
 		if not _wanted.has(key):
-			_release(key)
+			leaving.append(key)
+	# Start small merged subtrees first. Their large dictionaries can then
+	# be released while the main thread removes the node-heavy detail tiles.
+	if threaded_loading and leaving.size() > 1:
+		leaving.sort_custom(func(a, b):
+			return _loaded[a].get_meta("plateau_cost") < _loaded[b].get_meta("plateau_cost"))
+	for key in leaving:
+		_release(key)
 	var retiring := _retire()
 	_refresh_visibility()
 	if threaded_loading:
