@@ -210,5 +210,32 @@ func _run() -> void:
 	await get_tree().process_frame
 	ok = ok and panel.layer != chain and panel.layer.items.size() == 760
 	ok = ok and history.undo() and root.get_child_count() == 2
+	# Exercise the selection dialog in the editor's actual scene history.
+	var mi := MeshInstance3D.new()
+	mi.mesh = Roads.strip("tran", Vector3.ZERO, Vector3.RIGHT*8).mesh
+	mi.set_meta("gml_id","sample")
+	mi.set_meta("attributes",{"kind":"street"})
+	root.add_child(mi)
+	mi.owner = root
+	var selection := EditorInterface.get_selection()
+	selection.clear()
+	selection.add_node(mi)
+	await get_tree().process_frame
+	var adjust = panel.plugin.adjust_dialog
+	var original_mesh := mi.mesh
+	adjust.attribute.text = "kind"
+	adjust.value.text = "street"
+	adjust.apply_material()
+	ok = ok and mi.mesh != original_mesh and history.undo() and mi.mesh == original_mesh
+	adjust.visibility(false)
+	ok = ok and not mi.visible and history.undo() and mi.visible
+	adjust.regroup()
+	ok = ok and not mi.visible and root.get_child(-1).owner == root
+	ok = ok and history.undo() and mi.visible and history.redo() and history.undo()
+	adjust.resolution.value = 33
+	adjust.capture(true)
+	ok = ok and adjust.surface != null and root.get_child(-1).name == "Terrain"
+	ok = ok and history.undo() and mi.visible
+	selection.clear()
 	print("road editor ok=", ok)
 	get_tree().quit(0 if ok else 1)
