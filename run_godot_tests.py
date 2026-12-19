@@ -70,7 +70,7 @@ def run_editor(engine, project, env):
         'config_version=5\n[editor_plugins]\nenabled=PackedStringArray("res://addons/plateau/plugin.cfg", '
         '"res://addons/road_probe/plugin.cfg")\n', encoding="utf-8")
     result = subprocess.run([engine, "--headless", "--editor", "--path", project,
-                             "--quit-after", "1200", "res://road_test.tscn"],
+                             "--quit-after", "1200", "res://road_test.tscn", "--", ROADS],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                             timeout=180, encoding="utf-8", errors="replace")
     if result.returncode or "road editor ok=true" not in result.stdout or "ERROR:" in result.stdout:

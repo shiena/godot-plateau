@@ -29,9 +29,71 @@ static func _boundaries(road: PLATEAURnRoad) -> Array[PLATEAURnWay]:
 		lanes.append(road.get_median_lane())
 	for lane: PLATEAURnLane in lanes:
 		ways.append_array([lane.get_left_way(), lane.get_right_way(), lane.get_prev_border(), lane.get_next_border()])
-	for walk in road.get_sidewalks():
-		ways.append_array([walk.get_inside_way(), walk.get_outside_way(), walk.get_start_edge_way(), walk.get_end_edge_way()])
 	return ways
+
+# Keep the offset of a generated sidewalk when its curb moves. Preserve
+# linked end caps, including the two ends of a joined sidewalk.
+static func _move_walks(road: PLATEAURnRoad, moves: Dictionary) -> void:
+	for walk in road.get_sidewalks():
+		var inner := walk.get_inside_way()
+		var outer := walk.get_outside_way()
+		if not inner or not outer:
+			continue
+		var a := points(inner)
+		var b := points(outer)
+		var offsets := moves.duplicate()
+		for i in a.size():
+			if not moves.has(a[i]):
+				continue
+			var delta: Vector3 = moves[a[i]] - a[i]
+			a[i] += delta
+			if a.size() == b.size():
+				offsets[b[i]] = b[i] + delta
+				b[i] += delta
+		_store(inner, a)
+		_store(outer, b)
+		for edge in [walk.get_start_edge_way(), walk.get_end_edge_way()]:
+			if not edge:
+				continue
+			var cap: PackedVector3Array = edge.line_string.points
+			for i in cap.size():
+				if offsets.has(cap[i]):
+					cap[i] = offsets[cap[i]]
+			edge.line_string.points = cap
+
+static func _edit_curb(road: PLATEAURnRoad, old: PackedVector3Array, value: PackedVector3Array) -> bool:
+	var insert := value.size() > old.size()
+	var index := 0
+	while index < mini(old.size(), value.size()) and old[index] == value[index]:
+		index += 1
+	if index == 0 or index >= mini(old.size(), value.size()):
+		return false
+	for walk in road.get_sidewalks():
+		var inner := walk.get_inside_way()
+		var outer := walk.get_outside_way()
+		if not inner or not outer:
+			continue
+		var a := points(inner)
+		var b := points(outer)
+		if insert:
+			for i in range(1, a.size()):
+				if (a[i - 1] == old[index - 1] and a[i] == old[index]) or (a[i] == old[index - 1] and a[i - 1] == old[index]):
+					if a.size() != b.size():
+						return false
+					a.insert(i, value[index])
+					b.insert(i, b[i - 1].lerp(b[i], 0.5))
+					break
+		else:
+			var i := a.find(old[index])
+			if i == -1:
+				continue
+			if i == 0 or i == a.size() - 1 or a.size() != b.size():
+				return false
+			a.remove_at(i)
+			b.remove_at(i)
+		_store(inner, a)
+		_store(outer, b)
+	return true
 
 static func _valid(road: PLATEAURnRoad) -> bool:
 	for lane in road.get_main_lanes():
@@ -63,9 +125,12 @@ static func replace_side(road: PLATEAURnRoad, way: PLATEAURnWay, value: PackedVe
 			return false
 	var old := points(way)
 	var moves := {}
-	for end in [0, -1]:
-		if old[end] != value[end]:
-			moves[old[end]] = value[end]
+	if old.size() == value.size():
+		for i in old.size():
+			if old[i] != value[i]:
+				moves[old[i]] = value[i]
+	elif not _edit_curb(road, old, value):
+		return false
 	_store(way, value)
 	if moves.is_empty():
 		return _valid(road)
@@ -80,6 +145,7 @@ static func replace_side(road: PLATEAURnRoad, way: PLATEAURnWay, value: PackedVe
 	var visited := {way.line_string: true}
 	for candidate in roads:
 		var touched := candidate == road
+		_move_walks(candidate, moves)
 		for boundary in _boundaries(candidate):
 			if not boundary or visited.has(boundary.line_string):
 				continue
@@ -92,8 +158,9 @@ static func replace_side(road: PLATEAURnRoad, way: PLATEAURnWay, value: PackedVe
 			boundary.line_string.points = vertices
 		if touched and not _valid(candidate):
 			return false
-	for junction in junctions:
-		junction.build_tracks()
+	if moves.has(old[0]) or moves.has(old[-1]):
+		for junction in junctions:
+			junction.build_tracks()
 	return true
 
 static func resize_lane(road: PLATEAURnRoad, lane: PLATEAURnLane, right: bool, width: float) -> bool:

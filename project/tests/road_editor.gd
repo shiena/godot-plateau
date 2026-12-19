@@ -157,5 +157,39 @@ func _run() -> void:
 	panel.merge_walk.pressed.emit()
 	ok = ok and panel.walks.item_count == 1 and chain.get_surface(chain.selected_id).mesh.get_surface_count() == 3
 	ok = ok and history.undo() and panel.walks.item_count == 2 and history.redo()
+	panel.tabs.current_tab = 0
+	panel.vertices.select(0)
+	panel.find_child("InsertPoint", true, false).pressed.emit()
+	panel.handles.index = 1
+	panel.handles.preview = panel._way().get_point(1) + Vector3.FORWARD * 0.25
+	panel._edit_shape("Move point")
+	var joined := panel._road().get_sidewalks()[0]
+	ok = ok and joined.get_inside_way().get_point(1) == panel._way().get_point(1)
+	ok = ok and is_equal_approx(joined.get_inside_way().get_point(1).distance_to(joined.get_outside_way().get_point(1)), 1.5)
+	panel.remove_point.pressed.emit()
+	ok = ok and panel._road().get_sidewalks()[0].get_inside_way().get_point_count() == 3
+	var graph := chain.network_data
+	# Saving via EditorInterface generates a viewport thumbnail which requires a renderer.
+	if DisplayServer.get_name() == "headless":
+		var packed := PackedScene.new()
+		ok = ok and packed.pack(root) == OK and ResourceSaver.save(packed, root.scene_file_path) == OK
+	else:
+		ok = ok and EditorInterface.save_scene() == OK
+	var scene := ResourceLoader.load(root.scene_file_path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	ok = ok and scene.get_state().get_node_count() == 3
+	var reopened := scene.instantiate()
+	add_child(reopened)
+	var copy = reopened.get_child(1)
+	ok = ok and copy.network_data == graph and copy.model.get_roads()[0].get_gml_ids().size() == 3
+	ok = ok and copy.model.get_roads()[0].get_sidewalks().size() == 1
+	reopened.free()
+	var paths := PackedStringArray()
+	var folder := OS.get_cmdline_user_args()[0]
+	for file in DirAccess.get_files_at(folder):
+		paths.append(folder.path_join(file))
+	panel.files.files_selected.emit(paths)
+	await get_tree().process_frame
+	ok = ok and panel.layer != chain and panel.layer.items.size() == 760
+	ok = ok and history.undo() and root.get_child_count() == 2
 	print("road editor ok=", ok)
 	get_tree().quit(0 if ok else 1)
