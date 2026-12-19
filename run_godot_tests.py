@@ -44,9 +44,12 @@ TESTS = [
 ]
 
 
-def run(engine, project, env, name, marker, *args):
+def run(engine, project, env, name, marker, *args, render_tiles=False):
     cmd = [engine, "--headless", "--path", project, "--quit-after", "1200",
            "--script", f"res://tests/{name}.gd", "--", *args]
+    if render_tiles and name in ("runtime_budget", "tile_levels", "tile_replan"):
+        cmd[1:2] = ["--audio-driver", "Dummy", "--rendering-method", "gl_compatibility",
+                    "--resolution", "600x360"]
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=180, env=env, encoding="utf-8", errors="replace")
     out = result.stdout
@@ -84,6 +87,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("godot", help="Path to the Godot console executable")
     parser.add_argument("--binary", type=Path, help="Override the extension with a local build")
+    parser.add_argument("--render-tiles", action="store_true",
+                        help="Exercise threaded tile loading with the OpenGL renderer")
     args = parser.parse_args()
     if not BUILDINGS.exists() or not ROADS.is_dir():
         parser.error("Initialize the libplateau submodule first")
@@ -104,7 +109,7 @@ def main():
             "res://addons/plateau/godot-plateau.gdextension\n", encoding="utf-8")
         env = dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp, HOME=temp)
         for test in TESTS:
-            run(args.godot, project, env, *test)
+            run(args.godot, project, env, *test, render_tiles=args.render_tiles)
         run_editor(args.godot, project, env)
     print(f"{len(TESTS) + 1} regression tests passed")
 

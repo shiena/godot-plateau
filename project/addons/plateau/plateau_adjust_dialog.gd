@@ -64,6 +64,7 @@ func setup(host: EditorPlugin) -> void:
 	offset.suffix = "m"
 	row(["Resolution",resolution,button("Use as terrain",capture.bind(false)),button("Create terrain",capture.bind(true))])
 	row(["Height offset",offset,button("Align selected meshes",align_selection)])
+	row([button("Inspect tiles",inspect_tiles),button("Recolor all tiles",adjust_tiles)])
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.text = "Select imported meshes or their parent. Empty filters include all features."
 	box.add_child(status)
@@ -183,3 +184,31 @@ func align_selection() -> void:
 		status.text = "Choose terrain first."
 		return
 	replace_meshes(Adjust.align(selected(),surface,offset.value))
+
+func inspect_tiles() -> void:
+	var city := EditorInterface.get_edited_scene_root()
+	if not city or not city.has_method("diagnostics"):
+		status.text = "Open a tile entry with the current runtime."
+		return
+	var data: Dictionary = city.diagnostics()
+	status.text = "%d/%d tiles · %d nodes · %d reading · %d waiting · %d retiring · %d failed" % [data.tiles,data.wanted,data.nodes,data.reading.size(),data.waiting.size(),data.retiring,data.failed]
+	status.tooltip_text = JSON.stringify(data,"  ")
+
+func adjust_tiles() -> void:
+	var city := EditorInterface.get_edited_scene_root()
+	if not city or not city.has_method("tile_path"):
+		status.text = "Open a generated tile entry."
+		return
+	var generation := "adjusted_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var err := preload("plateau_tile_edit.gd").adjust_all(city,generation,chosen_material(),mask.text.to_int(),attribute.text,value.text,package.text,int(lod.value))
+	if err != OK:
+		status.text = error_string(err)
+		return
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU tile materials",UndoRedo.MERGE_DISABLE,city)
+	history.add_do_method(city,"clear_tiles")
+	history.add_do_property(city,"directory",generation)
+	history.add_undo_method(city,"clear_tiles")
+	history.add_undo_property(city,"directory",city.directory)
+	history.commit_action()
+	status.text = "Verified %d tiles. Save the scene to keep the new generation." % city.catalog.tiles.size()

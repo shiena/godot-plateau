@@ -23,6 +23,22 @@ func _init() -> void:
 	var other_sha := FileAccess.get_sha256(sibling)
 	var path := "user://road_%d.scn" % OS.get_process_id()
 	DirAccess.copy_absolute(org,path)
+	if paths.size() != 2:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color.PURPLE
+		var result := Edit.adjust_all(city,"recolored",mat,0,"","")
+		if result != OK:
+			print("Batch failed ",error_string(result))
+			quit(1)
+			return
+		city.directory = "recolored"
+		for tile in city.catalog.tiles:
+			var updated = city.instantiate_tile(tile)
+			var mesh = updated.find_children("*","MeshInstance3D",true,false)[0]
+			if mesh.get_active_material(0).albedo_color != Color.PURPLE:
+				quit(1)
+				return
+			updated.free()
 	city.free()
 	var valid := true
 	var first_image := ""

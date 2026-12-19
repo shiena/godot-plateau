@@ -14,6 +14,11 @@ extends Node3D
 		_dirty = true
 @export var auto_update := true
 @export var preview_in_editor := false
+@export var threaded_loading := true
+@export_range(1,8) var parallel_reads := 2
+var _pending := {}
+var _ready_tiles := {}
+
 
 @export var near_distance := 500.0:
 	set(value):
@@ -39,9 +44,22 @@ var _dirty := false
 var _failed_groups := {}
 
 func _ready() -> void:
+	# The headless dummy renderer cannot safely allocate RIDs from worker threads.
+	if DisplayServer.get_name() == "headless":
+		threaded_loading = false
 	set_process(true)
 
+func _exit_tree() -> void:
+	finish_reads()
+
+func finish_reads() -> void:
+	for path in _pending.values():
+		ResourceLoader.load_threaded_get(path)
+	_pending.clear()
+	_ready_tiles.clear()
+
 func _process(_delta: float) -> void:
+	_poll()
 	if Engine.is_editor_hint() and not preview_in_editor:
 		if not _loaded.is_empty():
 			clear_tiles()
@@ -163,6 +181,7 @@ func _collect() -> void:
 			_retiring.erase(key)
 
 func clear_tiles() -> void:
+	_ready_tiles.clear()
 	_failed.clear()
 	_failed_groups.clear()
 	_last_position = Vector3.INF
@@ -175,7 +194,42 @@ func usage() -> Dictionary:
 	return {"tiles": _loaded.size() + _retiring.size(), "nodes": _reserved_nodes,
 		"retiring": _retiring.size(), "failed": _failed.size()}
 
-## Perform at most one synchronous instantiation per frame. Retiring nodes keep their reservation.
+func diagnostics() -> Dictionary:
+	var result := usage()
+	result["reading"] = _pending.keys()
+	result["waiting"] = _ready_tiles.keys()
+	result["wanted"] = _wanted.size()
+	result["resident"] = _loaded.keys()
+	result["errors"] = _failed.keys()
+	return result
+
+func _poll() -> void:
+	for key in _pending.keys():
+		var path: String = _pending[key]
+		var status := ResourceLoader.load_threaded_get_status(path)
+		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		_pending.erase(key)
+		var packed = ResourceLoader.load_threaded_get(path) if status != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else null
+		if _wanted.has(key) and tile_path(_wanted[key]) == path:
+			_ready_tiles[key] = packed
+	for key in _ready_tiles.keys():
+		if not _wanted.has(key):
+			_ready_tiles.erase(key)
+
+func _request() -> void:
+	for key in _wanted:
+		if _pending.size()+_ready_tiles.size() >= parallel_reads:
+			break
+		if _loaded.has(key) or _failed.has(key) or _pending.has(key) or _ready_tiles.has(key) or _retiring.has(key):
+			continue
+		var path := tile_path(_wanted[key])
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path,"PackedScene",false,ResourceLoader.CACHE_MODE_IGNORE) == OK:
+			_pending[key] = path
+		else:
+			_ready_tiles[key] = null
+
+## Only instantiate on the main thread. Retiring nodes keep their reservation.
 func step() -> void:
 	_collect()
 	if _dirty and _last_position.is_finite():
@@ -184,14 +238,25 @@ func step() -> void:
 		if not _wanted.has(key):
 			_release(key)
 	_refresh_visibility()
+	if threaded_loading:
+		_request()
+	else:
+		_ready_tiles.clear()
 	for key in _wanted:
+		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):
+			continue
 		if _loaded.has(key) or _failed.has(key) or _retiring.has(key):
 			continue
 		var tile: Dictionary = _wanted[key]
 		if _reserved_nodes + tile.nodes > max_nodes or _loaded.size() + _retiring.size() >= max_tiles:
 			return
 		_reserved_nodes += int(tile.nodes)
-		var instance := instantiate_tile(tile)
+		var instance: Node3D
+		if threaded_loading:
+			instance = _instantiate(_ready_tiles[key])
+			_ready_tiles.erase(key)
+		else:
+			instance = instantiate_tile(tile)
 		if not instance:
 			_reserved_nodes -= int(tile.nodes)
 			_failed[key] = true
@@ -214,6 +279,9 @@ func instantiate_tile(tile: Dictionary) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	return _instantiate(packed)
+
+func _instantiate(packed: PackedScene) -> Node3D:
 	if not packed:
 		return null
 	var node := packed.instantiate() as Node3D

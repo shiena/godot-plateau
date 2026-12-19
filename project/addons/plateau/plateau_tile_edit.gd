@@ -75,3 +75,46 @@ static func _rebuild(root: Node3D, folder: String, aligner: PLATEAUHeightMapAlig
 			if collision.get_parent().get_parent() == mi and collision.shape is ConcavePolygonShape3D:
 				collision.shape = mi.mesh.create_trimesh_shape()
 	return OK
+
+# Write a sibling generation. Only the editor switches the entry after
+# every scene has been saved and reopened with its original ID signature.
+static func adjust_all(city: Node3D, generation: String, material: Material, mask: int, key: String, value: String, package := "", lod := -1) -> Error:
+	const Adjust = preload("plateau_adjust.gd")
+	if not generation.is_valid_identifier() or not city.has_method("tile_path") or city.scene_file_path.is_empty():
+		return ERR_INVALID_PARAMETER
+	var folder := city.scene_file_path.get_base_dir().path_join(generation)
+	if DirAccess.dir_exists_absolute(folder):
+		return ERR_ALREADY_EXISTS
+	var err := DirAccess.make_dir_recursive_absolute(folder)
+	if err != OK:
+		return err
+	for tile in city.catalog.tiles:
+		var name := str(tile.address)
+		if not name.is_valid_filename():
+			return ERR_INVALID_DATA
+		var block: Node3D = city.instantiate_tile(tile)
+		if not block:
+			return ERR_FILE_CANT_READ
+		block.remove_meta("plateau_transient_tile")
+		block.scene_file_path = ""
+		for mi in Adjust.meshes([block],package,lod):
+			var mesh := Adjust.material_mesh(mi,material,mask,key,value)
+			if mesh:
+				mi.mesh = mesh
+				mi.material_override = null
+				for s in mesh.get_surface_count():
+					mi.set_surface_override_material(s,null)
+		var assets := folder.path_join(name+"_assets")
+		err = DirAccess.make_dir_recursive_absolute(assets)
+		if err == OK:
+			err = _rebuild(block,assets,null)
+		if err != OK:
+			block.free()
+			return err
+		err = Writer._save_verified(block,folder.path_join(name+".scn"))
+		if err != OK:
+			return err
+	var file := FileAccess.open(folder.path_join("catalog.json"),FileAccess.WRITE)
+	if not file or not file.store_string(JSON.stringify(city.catalog,"\t",true,true)):
+		return ERR_FILE_CANT_WRITE
+	return OK

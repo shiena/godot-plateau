@@ -118,6 +118,12 @@ static func refresh_runtime(root: Node3D) -> Error:
 	if err != OK:
 		return err
 	root.call("clear_tiles")
+	if root.has_method("finish_reads"):
+		root.call("finish_reads")
+		settings.threaded_loading = root.get("threaded_loading")
+		settings.parallel_reads = root.get("parallel_reads")
+	if DisplayServer.get_name() == "headless":
+		settings.threaded_loading = false
 	root.set_script(script)
 	for key in settings:
 		root.set(key, settings[key])
