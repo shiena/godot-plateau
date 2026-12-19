@@ -10,6 +10,8 @@ const HEIGHT := 0.12
 const CENTER := -14.1
 const START := 241.0
 
+const Landmarks = preload("res://samples/street_walk/landmarks.gd")
+
 enum Character { GOBOT, SOPHIA }
 
 @export var character: Character = Character.GOBOT:
@@ -21,6 +23,7 @@ enum Character { GOBOT, SOPHIA }
 
 var actor: Node3D
 @onready var camera: Camera3D = $Camera3D
+@onready var landmarks := Landmarks.new($Shinjuku.mesh)
 var distance := START
 var orbit := 0.0
 var opening := 0.0
@@ -68,6 +71,7 @@ func reset_view() -> void:
 	var forward := route(distance + 0.1) - following
 	heading = atan2(forward.x, forward.z)
 	_update_view(1.0)
+	landmarks.update(following, camera, $Shinjuku.global_transform, 0, true)
 
 func _process(delta: float) -> void:
 	if walking:
@@ -81,6 +85,7 @@ func _process(delta: float) -> void:
 		var target: float = [0.0, 1.32, 2.58][camera_mode]
 		orbit = lerp_angle(orbit, target, 1.0 - exp(-2.0 * delta))
 	_update_view(delta)
+	landmarks.update(route(distance), camera, $Shinjuku.global_transform, delta)
 
 func _update_actor(pos: Vector3, dt: float) -> void:
 	var forward := (route(distance + 0.12) - route(distance - 0.12)).normalized()

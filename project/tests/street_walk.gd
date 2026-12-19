@@ -57,6 +57,55 @@ func _metadata(city: Node) -> bool:
 			labels.append(fields.get("gml:name"))
 	return labels.has("京王プラザホテル") and labels.has("新宿住友ビル") and labels.has("東京都庁第一本庁舎")
 
+func _views(city: Node, records: Dictionary) -> bool:
+	var map: Transform3D = city.get_node("Shinjuku").global_transform
+	var point := Vector3(146.0, 1.7, -14.1)
+	var camera: Camera3D = city.camera
+	camera.position = point
+	camera.look_at(Vector3(190, 4, -75), Vector3.UP)
+	city.landmarks.update(point, camera, map, 0, true)
+	var hotel: String = city.landmarks.current
+	if records[hotel].attributes["gml:name"] != "京王プラザホテル":
+		return false
+	camera.look_at(Vector3(70, 4, 85), Vector3.UP)
+	for i in 4:
+		city.landmarks.update(point, camera, map, 0.2)
+	if city.landmarks.current != hotel:
+		return false
+	for i in 4:
+		city.landmarks.update(point, camera, map, 0.2)
+	return records[city.landmarks.current].attributes["gml:name"] == "新宿住友ビル"
+
+func _tour(city: Node) -> bool:
+	var records: Dictionary = city.get_node("Shinjuku").get_meta("plateau_features")
+	if not _views(city, records):
+		print("Landmark camera selection failed")
+		return false
+	city.reset_view()
+	var previous := ""
+	var times := PackedInt32Array()
+	var names := []
+	for second in 640:
+		for i in 5:
+			city._process(0.2)
+		var id: String = city.landmarks.current
+		if not records.has(id):
+			return false
+		if previous != id:
+			var label: String = records[id].attributes["gml:name"]
+			print("landmark ", second, "s ", label)
+			names.append(label)
+			times.append(second)
+			previous = id
+	city.distance = city.START
+	city.opening = 0.0
+	city.orbit = 2.83
+	city.reset_view()
+	for i in range(1, times.size()):
+		if times[i] - times[i-1] < 30:
+			return false
+	return names == ["京王プラザホテル", "新宿住友ビル", "東京都庁第一本庁舎", "新宿住友ビル", "京王プラザホテル"]
+
 func _gait(actor: Node3D) -> bool:
 	var surface: MeshInstance3D = actor.body
 	var floor_min := INF
@@ -100,7 +149,7 @@ func _run() -> void:
 	root.add_child(city)
 	await process_frame
 	city.set_process(false)
-	var ok := _metadata(city) and _route(city)
+	var ok := _metadata(city) and _route(city) and _tour(city)
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
 	ok = ok and city.actor == actor and actor.visible and not sophia.visible
