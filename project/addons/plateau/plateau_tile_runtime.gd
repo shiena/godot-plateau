@@ -4,14 +4,29 @@ extends Node3D
 ## This script is embedded in the entry scene. Keep it independent of the SDK.
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
-@export_range(1, 10000) var max_tiles := 128
-@export_range(1, 1000000) var max_nodes := 50000
+@export_range(1, 10000) var max_tiles := 128:
+	set(value):
+		max_tiles = value
+		_dirty = true
+@export_range(1, 1000000) var max_nodes := 50000:
+	set(value):
+		max_nodes = value
+		_dirty = true
 @export var auto_update := true
 @export var preview_in_editor := false
 
-@export var near_distance := 500.0
-@export var middle_distance := 1500.0
-@export var high_resolution_groups := PackedStringArray()
+@export var near_distance := 500.0:
+	set(value):
+		near_distance = value
+		_dirty = true
+@export var middle_distance := 1500.0:
+	set(value):
+		middle_distance = value
+		_dirty = true
+@export var high_resolution_groups := PackedStringArray():
+	set(value):
+		high_resolution_groups = value
+		_dirty = true
 
 var _layers := {}
 var _loaded := {}
@@ -20,6 +35,8 @@ var _wanted := {}
 var _failed := {}
 var _last_position := Vector3.INF
 var _reserved_nodes := 0
+var _dirty := false
+var _failed_groups := {}
 
 func _ready() -> void:
 	set_process(true)
@@ -37,7 +54,7 @@ func _process(_delta: float) -> void:
 		if camera:
 			var pos := to_local(camera.global_position)
 			if _last_position.distance_squared_to(pos) > 25:
-				update_position(pos)
+				_plan(pos)
 	step()
 
 static func bounds(tile: Dictionary) -> AABB:
@@ -48,9 +65,15 @@ static func _distance(box: AABB, pos: Vector3) -> float:
 	return pos.distance_squared_to(pos.clamp(box.position, box.end))
 
 func update_position(local_position: Vector3) -> void:
+	# Explicit requests allow retrying tiles after they have been repaired.
+	_failed.clear()
+	_failed_groups.clear()
+	_plan(local_position)
+
+func _plan(local_position: Vector3) -> void:
+	_dirty = false
 	_last_position = local_position
 	_wanted.clear()
-	_failed.clear()
 	if catalog.get("levels", false):
 		_plan_levels(local_position)
 		return
@@ -58,6 +81,8 @@ func update_position(local_position: Vector3) -> void:
 	sorted.sort_custom(func(a, b): return _distance(bounds(a), local_position) < _distance(bounds(b), local_position))
 	var total := 0
 	for tile in sorted:
+		if _failed.has(tile.address):
+			continue
 		if _wanted.size() >= max_tiles:
 			break
 		if total + tile.nodes <= max_nodes:
@@ -90,6 +115,8 @@ func _plan_levels(pos: Vector3) -> void:
 			group.distance = -1
 	sorted.sort_custom(func(a,b): return a.distance < b.distance)
 	for group in sorted:
+		if _failed_groups.has(group.id):
+			continue
 		for zoom in [11,10]:
 			var radius := near_distance if zoom == 11 else middle_distance
 			if group.distance > radius * radius or group[zoom].is_empty():
@@ -136,6 +163,8 @@ func _collect() -> void:
 			_retiring.erase(key)
 
 func clear_tiles() -> void:
+	_failed.clear()
+	_failed_groups.clear()
 	_last_position = Vector3.INF
 	_wanted.clear()
 	for key in _loaded.keys():
@@ -149,6 +178,8 @@ func usage() -> Dictionary:
 ## Perform at most one synchronous instantiation per frame. Retiring nodes keep their reservation.
 func step() -> void:
 	_collect()
+	if _dirty and _last_position.is_finite():
+		_plan(_last_position)
 	for key in _loaded.keys():
 		if not _wanted.has(key):
 			_release(key)
@@ -164,6 +195,10 @@ func step() -> void:
 		if not instance:
 			_reserved_nodes -= int(tile.nodes)
 			_failed[key] = true
+			if catalog.get("levels", false) and int(tile.zoom_level) != 9:
+				_failed_groups[tile.group_name] = true
+			# Discard the incomplete layer as a unit on the next frame.
+			_dirty = true
 			return
 		instance.set_meta("plateau_cost", tile.nodes)
 		_loaded[key] = instance
