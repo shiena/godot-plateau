@@ -30,6 +30,7 @@ TESTS = [
     ("runtime_budget", "ok=true"),
     ("write_tiles", "ok=true", ROADS, "res://district/city.tscn", "200", "levels"),
     ("tile_levels", "levels ok=true"),
+    ("tile_transitions", "tile transitions ok=true"),
     ("tile_optimizer", "optimized tiles ok=true"),
     ("edit_tile", "rebuild twice ok=true"),
     ("import_scene", "CHECK import_scene ok=true", BUILDINGS),
@@ -49,7 +50,7 @@ TESTS = [
 def run(engine, project, env, name, marker, *args, render_tiles=False):
     cmd = [engine, "--headless", "--path", project, "--quit-after", "1200",
            "--script", f"res://tests/{name}.gd", "--", *args]
-    if render_tiles and name in ("runtime_budget", "tile_levels", "tile_replan"):
+    if render_tiles and name in ("runtime_budget", "tile_levels", "tile_transitions", "tile_replan"):
         cmd[1:2] = ["--audio-driver", "Dummy", "--rendering-method", "gl_compatibility",
                     "--resolution", "600x360"]
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
