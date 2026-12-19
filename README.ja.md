@@ -236,7 +236,7 @@ var mesh := model.generate_mesh()
 
 ### 西新宿の歩行デモ
 
-Godot 4.8で [street_walk.tscn](project/samples/street_walk/street_walk.tscn) を開き、F6を押します。Gobotが[西新宿の約1kmの経路](docs/street-walk.ja.md#周回経路)を自動で周回し、カメラは顔と全身が見える斜め前から追従します。**Tab** でGobotとSophiaを切り替えられます。**Space** で歩きとダッシュを切り替え、Pで一時停止と再開、Cで視点変更ができます。**L** または画面下の言語ボタンで、建物の案内と操作ガイドを日本語と英語で切り替えられます。右上に建物の名称や町名などを表示し、対象の建物を水色の輪郭で示します。[地物のハイライト](docs/landmarks.ja.md)はSDKからも利用できます。街区は変換済みで、追加のダウンロードは不要です。
+Godot 4.8で [street_walk.tscn](project/samples/street_walk/street_walk.tscn) を開き、F6を押します。Gobotが[西新宿の約1kmの経路](docs/street-walk.ja.md#周回経路)を自動で周回し、カメラは顔と全身が見える斜め前から追従します。**S** でGobotとSophiaを切り替えられます。**Tab** で建物の案内、輪郭、操作ガイドの表示と非表示を切り替えます。**Space** で歩きとダッシュを切り替え、Pで一時停止と再開、Cで視点変更ができます。**L** または画面下の言語ボタンで、建物の案内と操作ガイドを日本語と英語で切り替えられます。右上に建物の名称や町名などを表示し、対象の建物を水色の輪郭で示します。[地物のハイライト](docs/landmarks.ja.md)はSDKからも利用できます。街区は変換済みで、追加のダウンロードは不要です。
 
 GDQuestのGobotとSophiaはデモ専用の `project/samples/street_walk/` に同梱しています。配布用アドオンには含まれません。モデルと画像には **CC BY-NC-SA 4.0（非商用）** が適用されます。[操作方法とデータの出典](docs/street-walk.ja.md)、[素材の利用条件](project/samples/street_walk/CREDITS.md)を確認してください。
 

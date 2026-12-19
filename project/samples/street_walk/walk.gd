@@ -144,6 +144,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			KEY_TAB:
+				$HUD.visible = not $HUD.visible
+				$Highlight.visible = $HUD.visible
+				get_viewport().set_input_as_handled()
+				return
+			KEY_S:
 				character = Character.SOPHIA if character == Character.GOBOT else Character.GOBOT
 				get_viewport().set_input_as_handled()
 			KEY_SPACE:

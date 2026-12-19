@@ -296,15 +296,7 @@ func _language(city: Node) -> bool:
 	var view: Transform3D = city.camera.global_transform
 	var position: float = city.distance
 	var global_locale := TranslationServer.get_locale()
-	var event := InputEventKey.new()
-	event.keycode = KEY_L
-	event.pressed = true
-	root.push_input(event)
-	event.echo = true
-	root.push_input(event)
-	event.echo = false
-	event.pressed = false
-	root.push_input(event)
+	_press(KEY_L)
 	var ok: bool = controls._language.text == "日本語" and panel.title.text == "Keio Plaza Hotel Tokyo"
 	ok = ok and controls._speed.text == "Run" and controls._pause.text == "Pause"
 	ok = await _controls(city) and ok
@@ -338,7 +330,13 @@ func _controls(city: Node) -> bool:
 		var bounds: Rect2 = bar.get_global_rect()
 		var screen := root.get_visible_rect()
 		var labels: Array = bar.find_children("*", "Label", true, false)
-		ok = ok and labels.size() == 15 and screen.encloses(bounds)
+		var captions := {}
+		for label in labels:
+			if label.text in ["S", "Tab"]:
+				captions[label.text] = label.get_parent().get_child(1).text
+		ok = ok and captions.get("S") == ("Character" if city.labels.locale == "en" else "キャラ切替")
+		ok = ok and captions.get("Tab") == ("Toggle UI" if city.labels.locale == "en" else "UI表示切替")
+		ok = ok and labels.size() == 17 and screen.encloses(bounds)
 		ok = ok and bounds.grow(1).encloses(bar._language.get_global_rect())
 		ok = ok and bounds.position.y >= screen.size.y * 0.82
 		ok = ok and absf(bounds.get_center().x - screen.get_center().x) < 1.0
@@ -395,17 +393,52 @@ func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
 	_key(city, KEY_R)
 	return ok and city.moving and not city.dashing and city.distance == city.START and _face_visible(city)
 
+func _press(key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	root.push_input(event)
+	event.echo = true
+	root.push_input(event)
+	event.echo = false
+	event.pressed = false
+	root.push_input(event)
+
+func _toggle_ui(city: Node) -> bool:
+	var controls = city.get_node("HUD/Controls")
+	var panel = city.get_node("HUD/LandmarkPanel")
+	var highlight = city.get_node("Highlight")
+	var actor: Node3D = city.actor
+	var start: float = city.distance
+	_press(KEY_TAB)
+	await RenderingServer.frame_post_draw
+	var ok: bool = city.actor == actor and city.distance == start and city.moving
+	ok = ok and not controls.is_visible_in_tree() and not panel.is_visible_in_tree()
+	ok = ok and not highlight.is_visible_in_tree()
+	city._process(0.2)
+	ok = ok and city.distance > start
+	_press(KEY_P)
+	_press(KEY_L)
+	ok = await _switch(city, city.get_node("Sophia")) and ok
+	ok = ok and not controls.is_visible_in_tree() and not city.moving
+	_press(KEY_TAB)
+	await RenderingServer.frame_post_draw
+	ok = ok and controls.is_visible_in_tree() and panel.is_visible_in_tree()
+	ok = ok and highlight.is_visible_in_tree() and highlight.selected_id == city.landmarks.current
+	ok = ok and city.actor == city.get_node("Sophia") and not city.moving
+	ok = ok and controls._pause.text == "Resume" and panel.title.text == "Keio Plaza Hotel Tokyo"
+	_press(KEY_L)
+	_press(KEY_R)
+	ok = await _switch(city, actor) and ok
+	print("Tab toggles UI and S switches characters ok=", ok)
+	return ok
+
 func _switch(city: Node, expected: Node3D) -> bool:
 	var distance: float = city.distance
 	var moving: bool = city.moving
 	var camera: Transform3D = city.camera.global_transform
 	var previous: Node3D = city.actor
-	var event := InputEventKey.new()
-	event.keycode = KEY_TAB
-	event.pressed = true
-	root.push_input(event)
-	event.pressed = false
-	root.push_input(event)
+	_press(KEY_S)
 	await RenderingServer.frame_post_draw
 	var pos: Vector3 = expected.global_position - Vector3.UP * expected.sole_offset
 	return (city.actor == expected and expected.is_visible_in_tree() and not previous.visible
@@ -427,6 +460,7 @@ func _run() -> void:
 	var ok := _metadata(city) and _route(city) and _tour(city)
 	ok = await _panel(city) and ok
 	ok = await _language(city) and ok
+	ok = await _toggle_ui(city) and ok
 	ok = await _controls(city) and ok
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
