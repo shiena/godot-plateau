@@ -60,9 +60,6 @@ public:
     // Returns the created transform node, or null on failure
     Node3D *import_gml(const String &gml_path, const Ref<PLATEAUMeshExtractOptions> &options);
 
-    // Async version - emits "gml_imported" signal when done
-    void import_gml_async(const String &gml_path, const Ref<PLATEAUMeshExtractOptions> &options);
-
     // Get available LODs for a GML transform
     PackedInt32Array get_lods(Node3D *gml_transform) const;
 

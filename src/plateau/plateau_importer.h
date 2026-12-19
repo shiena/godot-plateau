@@ -86,6 +86,9 @@ public:
         const Ref<PLATEAUMeshExtractOptions> &options = Ref<PLATEAUMeshExtractOptions>(),
         const String &gml_path = String());
 
+    // Native scene builders may retain live data for runtime lookups.
+    void build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &mesh_data_array, Node3D *parent, Node *owner = nullptr, bool retain_data = false);
+
 protected:
     static void _bind_methods();
 
@@ -103,7 +106,6 @@ private:
     static void bake_metadata_to_node(Node *node, const Ref<PLATEAUMeshData> &mesh_data);
 
     // Helper methods
-    void build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &mesh_data_array, Node3D *parent, Node *owner = nullptr);
     Node3D *create_node_from_mesh_data(const Ref<PLATEAUMeshData> &mesh_data);
     void create_collision_for_mesh(MeshInstance3D *mesh_instance);
 

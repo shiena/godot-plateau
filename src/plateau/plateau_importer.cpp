@@ -315,7 +315,7 @@ void PLATEAUImporter::apply_lod_visibility(Node3D *root) {
     UtilityFunctions::print("PLATEAUImporter: Applied LOD visibility (max LOD: ", max_lod, ")");
 }
 
-void PLATEAUImporter::build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &mesh_data_array, Node3D *parent, Node *owner) {
+void PLATEAUImporter::build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &mesh_data_array, Node3D *parent, Node *owner, bool retain_data) {
     for (int i = 0; i < mesh_data_array.size(); i++) {
         Ref<PLATEAUMeshData> mesh_data = mesh_data_array[i];
         if (mesh_data.is_null()) {
@@ -324,6 +324,9 @@ void PLATEAUImporter::build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &m
 
         Node3D *node = create_node_from_mesh_data(mesh_data);
         if (node) {
+            if (retain_data && mesh_data->get_mesh().is_valid()) {
+                node->set_meta("plateau_mesh_data", mesh_data);
+            }
             parent->add_child(node);
             // Only set owner if provided (standalone scenes don't need owner set)
             if (owner != nullptr) {
@@ -333,7 +336,7 @@ void PLATEAUImporter::build_scene_hierarchy(const TypedArray<PLATEAUMeshData> &m
             // Recursively add children
             TypedArray<PLATEAUMeshData> children = mesh_data->get_children();
             if (!children.is_empty()) {
-                build_scene_hierarchy(children, node, owner);
+                build_scene_hierarchy(children, node, owner, retain_data);
             }
         }
     }
