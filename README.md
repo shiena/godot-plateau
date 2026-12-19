@@ -234,6 +234,12 @@ See the [road editing tests](project/tests/road_edit.gd) for lane, sidewalk and 
 
 The `project/samples/` directory contains example scenes demonstrating SDK features.
 
+### Walk through Nishi-Shinjuku
+
+Open [street_walk.tscn](project/samples/street_walk/street_walk.tscn) in Godot 4.8. Press **F6** to follow Sophia along a sidewalk in Tokyo. Press **C** to change views or **Space** to pause walking. The sample includes a converted city block and runs offline.
+
+Only the demo includes GDQuest’s Sophia model, in `project/samples/street_walk/sophia/`. The add-on package excludes the character. The model and its textures use **CC BY-NC-SA 4.0 (noncommercial)**. See the [asset credits](project/samples/street_walk/CREDITS.md) and [demo guide in Japanese](docs/street-walk.ja.md).
+
 ### Attributes Display Sample (`attributes_display_sample.tscn`)
 Demonstrates how to display CityObject attributes when clicking on buildings.
 - Load CityGML file and extract meshes

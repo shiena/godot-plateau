@@ -1,0 +1,136 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://samples/street_walk/walk.gd" id="1_walk"]
+[ext_resource type="PackedScene" path="res://samples/street_walk/sophia/sophia.glb" id="2_model"]
+[ext_resource type="Script" path="res://samples/street_walk/gait.gd" id="3_gait"]
+[ext_resource type="ArrayMesh" path="res://samples/street_walk/shinjuku.res" id="4_map"]
+[ext_resource type="Shader" path="res://samples/street_walk/paving.gdshader" id="5_paving"]
+[ext_resource type="Texture2D" path="res://samples/street_walk/surfaces/asphalt_02_diff_1k.jpg" id="6_road"]
+[ext_resource type="Texture2D" path="res://samples/street_walk/surfaces/asphalt_02_nor_gl_1k.jpg" id="7_road"]
+[ext_resource type="Texture2D" path="res://samples/street_walk/surfaces/pavement_02_diff_1k.jpg" id="8_stone"]
+[ext_resource type="Texture2D" path="res://samples/street_walk/surfaces/pavement_02_nor_gl_1k.jpg" id="9_stone"]
+[ext_resource type="Shader" path="res://samples/street_walk/facade.gdshader" id="10_glass"]
+[ext_resource type="Script" path="res://samples/street_walk/avenue.gd" id="11_avenue"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+sky_top_color = Color(0.08, 0.40, 0.78, 1)
+sky_horizon_color = Color(0.92, 0.896, 0.815, 1)
+sky_curve = 0.13
+ground_bottom_color = Color(0.35, 0.33, 0.32, 1)
+ground_horizon_color = Color(0.90, 0.86, 0.81, 1)
+sun_angle_max = 16.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="World"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.73, 0.82, 0.96, 1)
+ambient_light_sky_contribution = 0.35
+ambient_light_energy = 0.68
+tonemap_mode = 2
+tonemap_exposure = 1.1
+tonemap_white = 4.0
+ssao_enabled = true
+ssao_radius = 1.7
+ssao_intensity = 2.2
+fog_enabled = true
+fog_light_color = Color(0.72, 0.825, 0.919, 1)
+fog_light_energy = 0.86
+fog_sun_scatter = 0.14
+fog_density = 0.00165
+fog_sky_affect = 0.07
+
+[sub_resource type="ShaderMaterial" id="Road"]
+shader = ExtResource("5_paving")
+shader_parameter/diffuse_map = ExtResource("6_road")
+shader_parameter/normal_map = ExtResource("7_road")
+shader_parameter/meters = 5.0
+shader_parameter/tint = Color(0.70, 0.745, 0.81, 1)
+
+[sub_resource type="ShaderMaterial" id="Sidewalk"]
+shader = ExtResource("5_paving")
+shader_parameter/diffuse_map = ExtResource("8_stone")
+shader_parameter/normal_map = ExtResource("9_stone")
+shader_parameter/meters = 3.8
+shader_parameter/tint = Color(0.88, 0.87, 0.88, 1)
+
+[sub_resource type="ShaderMaterial" id="Glass"]
+shader = ExtResource("10_glass")
+
+[sub_resource type="StandardMaterial3D" id="Median"]
+albedo_color = Color(0.365, 0.46, 0.29, 1)
+cull_mode = 2
+
+[sub_resource type="StandardMaterial3D" id="Ground"]
+albedo_color = Color(0.69, 0.74, 0.76, 1)
+albedo_texture = ExtResource("8_stone")
+uv1_scale = Vector3(245, 215, 1)
+
+[sub_resource type="PlaneMesh" id="Plane"]
+material = SubResource("Ground")
+size = Vector2(1600, 1400)
+
+[sub_resource type="Shader" id="ContactShader"]
+code = "shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never;
+void fragment() {
+	ALBEDO = vec3(0.052,0.038,0.045);
+	ALPHA = 0.48 * (1.0 - smoothstep(0.05, 0.5, length(UV - 0.5)));
+}"
+
+[sub_resource type="ShaderMaterial" id="ContactMaterial"]
+shader = SubResource("ContactShader")
+
+[sub_resource type="PlaneMesh" id="Contact"]
+material = SubResource("ContactMaterial")
+size = Vector2(1.1, 0.79)
+
+[node name="StreetWalk" type="Node3D"]
+script = ExtResource("1_walk")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("World")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-38, -48, 0)
+light_color = Color(1, 0.865, 0.70, 1)
+light_energy = 1.4
+shadow_enabled = true
+shadow_bias = 0.035
+directional_shadow_max_distance = 95.0
+directional_shadow_blend_splits = true
+
+[node name="SkyFill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-30, 130, 0)
+light_color = Color(0.66, 0.84, 1, 1)
+light_energy = 0.27
+
+[node name="Shinjuku" type="MeshInstance3D" parent="."]
+mesh = ExtResource("4_map")
+surface_material_override/0 = SubResource("Road")
+surface_material_override/1 = SubResource("Sidewalk")
+surface_material_override/2 = SubResource("Median")
+surface_material_override/3 = SubResource("Glass")
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.025, 0)
+mesh = SubResource("Plane")
+
+[node name="Avenue" type="Node3D" parent="."]
+script = ExtResource("11_avenue")
+
+[node name="Sophia" parent="." instance=ExtResource("2_model")]
+script = ExtResource("3_gait")
+
+[node name="ContactShadow" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("Contact")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+fov = 49.0
+near = 0.08
+far = 900.0

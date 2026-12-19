@@ -233,6 +233,12 @@ var mesh := model.generate_mesh()
 
 `project/samples/` ディレクトリにSDKの機能を示すサンプルシーンがあります。
 
+### 西新宿の歩行デモ
+
+Godot 4.8で [street_walk.tscn](project/samples/street_walk/street_walk.tscn) を開き、F6を押します。西新宿の歩道をSophiaが自動で歩き、カメラが前方から背後へ回り込んで追従します。Cで視点を切り替え、Spaceで歩行を一時停止できます。街区は変換済みで、追加のダウンロードは不要です。
+
+GDQuestのSophiaはデモ専用の `project/samples/street_walk/sophia/` に同梱しています。配布用アドオンには含まれません。モデルと画像には **CC BY-NC-SA 4.0（非商用）** が適用されます。[操作方法とデータの出典](docs/street-walk.ja.md)、[素材の利用条件](project/samples/street_walk/CREDITS.md)を確認してください。
+
 ### 属性表示サンプル (`attributes_display_sample.tscn`)
 建物クリック時に属性情報を表示する方法を示します。
 - CityGMLファイルを読み込んでメッシュを抽出

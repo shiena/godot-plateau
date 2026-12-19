@@ -1,0 +1,92 @@
+## Rebuild the offline demo mesh from the Shinjuku 2023 udx directory.
+extends SceneTree
+
+const CELL := "53394525"
+const AVENUE := "tran_59a02779-1467-4782-b9b9-420572c4604b"
+const NAMES := ["Road", "Paving", "Median", "Buildings"]
+const OUTPUT := "res://samples/street_walk/shinjuku.res"
+
+var surfaces: Array[SurfaceTool] = []
+var counts := [0, 0, 0, 0]
+var route_found := false
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty():
+		quit(1)
+		return
+	for label in NAMES:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		surfaces.append(surface)
+	var geo := PLATEAUGeoReference.new()
+	geo.zone_id = 9
+	var options := PLATEAUMeshExtractOptions.new()
+	options.reference_point = geo.project(Vector3(35.68944, 139.692, 0))
+	options.coordinate_zone_id = 9
+	options.mesh_granularity = 1
+	options.export_appearance = false
+	for kind in ["tran", "bldg"]:
+		var city := PLATEAUCityModel.new()
+		var source := args[0].path_join(kind).path_join("%s_%s_6697_op.gml" % [CELL, kind])
+		if not city.load(source):
+			quit(1)
+			return
+		options.min_lod = 2 if kind == "tran" else 1
+		options.max_lod = options.min_lod
+		for part in city.extract_meshes(options):
+			_collect(part, Transform3D.IDENTITY, kind == "bldg")
+	if 0 in counts or not route_found:
+		push_error("Expected the 2023 road, pavement, median and building geometry.")
+		quit(1)
+		return
+	var mesh := ArrayMesh.new()
+	for i in surfaces.size():
+		surfaces[i].generate_normals()
+		surfaces[i].index()
+		surfaces[i].commit(mesh)
+		mesh.surface_set_name(i, NAMES[i])
+	mesh.set_meta("avenue_id", AVENUE)
+	var err := ResourceSaver.save(mesh, OUTPUT, ResourceSaver.FLAG_COMPRESS)
+	print("Shinjuku triangles=", counts, " saved=", err == OK)
+	quit(0 if err == OK else 1)
+
+func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> void:
+	var local := parent * part.transform
+	for child in part.get_children():
+		_collect(child, local, building)
+	if not part.mesh:
+		return
+	var ids := part.get_city_object_index_map()
+	var features := part.get_features()
+	var seed_color := Color(float(hash(part.gml_id) % 251) / 250.0, 0, 0)
+	var ground := (local * part.mesh.get_aabb()).position.y
+	# Align the avenue with local X. The 2D road layer has no elevation.
+	var frame := Transform3D(Basis(Vector3.UP, atan(0.198)), Vector3.ZERO)
+	frame = frame.translated_local(Vector3(0, -ground, -115))
+	for i in part.mesh.get_surface_count():
+		var arrays := part.mesh.surface_get_arrays(i)
+		var vertices: PackedVector3Array = (frame * local) * arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var uv = arrays[Mesh.ARRAY_TEX_UV2]
+		for face in range(0, indices.size(), 3):
+			var first := indices[face]
+			var point := vertices[first]
+			if absf(point.x - 80.0) > 480 or absf(point.z) > 320:
+				continue
+			var surface := 3
+			if not building:
+				var key := Vector2i(uv[first].round())
+				var id: String = ids.get(key, part.gml_id)
+				var kind: String = features.get(id, {}).get("attributes", {}).get("tran:function", "")
+				surface = 1 if kind == "歩道部" else (2 if kind == "島" else 0)
+				if surface == 1 and ids.get(Vector2i(key.x, -1), part.gml_id) == AVENUE:
+					route_found = true
+			for j in 3:
+				var vertex := vertices[indices[face + j]]
+				if not building:
+					vertex.y = [0.0, 0.12, 0.16][surface]
+				surfaces[surface].set_smooth_group(-1)
+				surfaces[surface].set_color(seed_color)
+				surfaces[surface].add_vertex(vertex)
+			counts[surface] += 1
