@@ -144,3 +144,48 @@ static func regroup(inputs: Array, space: Transform3D, mode: int) -> Node3D:
 		node.set_meta("plateau_features",group.records)
 		branch.add_child(node,true)
 	return branch
+
+static func transformed(mesh: ArrayMesh, transform: Transform3D) -> ArrayMesh:
+	var result := ArrayMesh.new()
+	var normal := transform.basis.inverse().transposed()
+	for s in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(s)
+		arrays[Mesh.ARRAY_VERTEX] = transform * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		if arrays[Mesh.ARRAY_NORMAL] != null:
+			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			for i in normals.size():
+				normals[i] = (normal*normals[i]).normalized()
+			arrays[Mesh.ARRAY_NORMAL] = normals
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		result.surface_set_material(s,mesh.surface_get_material(s))
+	return result
+
+static func heightmap(items: Array, resolution: int) -> PLATEAUHeightMapData:
+	var inputs: Array[PLATEAUMeshData] = []
+	for mi in items:
+		var data := PLATEAUMeshData.new()
+		data.mesh = transformed(mi.mesh, mi.global_transform)
+		inputs.append(data)
+	if inputs.is_empty():
+		return null
+	var terrain := PLATEAUTerrain.new()
+	terrain.texture_width = resolution
+	terrain.texture_height = resolution
+	return terrain.generate_from_meshes(inputs)
+
+static func align(items: Array, surface: PLATEAUHeightMapData, offset: float) -> Dictionary:
+	var changes := {}
+	var aligner := PLATEAUHeightMapAligner.new()
+	aligner.height_offset = offset
+	aligner.add_heightmap(surface)
+	for mi: MeshInstance3D in items:
+		var data := PLATEAUMeshData.new()
+		data.mesh = transformed(mi.mesh,mi.global_transform)
+		for s in data.mesh.get_surface_count():
+			data.mesh.surface_set_material(s,mi.get_active_material(s))
+		var inputs: Array[PLATEAUMeshData] = [data]
+		var output := aligner.align(inputs)
+		if output.is_empty() or not output[0].mesh:
+			return {}
+		changes[mi] = transformed(output[0].mesh,mi.global_transform.affine_inverse())
+	return changes

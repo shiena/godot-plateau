@@ -8,7 +8,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var ok := await _server()
-	ok = ok and _adjust() and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
+	ok = ok and _terrain() and _adjust() and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -188,4 +188,24 @@ func _adjust() -> bool:
 	split.free()
 	group.free()
 	parent.free()
+	return ok
+
+func _terrain() -> bool:
+	const Adjust = preload("res://addons/plateau/plateau_adjust.gd")
+	var source := MeshInstance3D.new()
+	source.mesh = Roads.strip("base",Vector3.LEFT*12,Vector3.RIGHT*10).mesh
+	source.position = Vector3(2,6,1)
+	source.scale.z = 3
+	root.add_child(source)
+	var target := MeshInstance3D.new()
+	target.mesh = Roads.strip("target",Vector3.LEFT*4,Vector3.RIGHT*4).mesh
+	target.position.y = 2
+	root.add_child(target)
+	var terrain := Adjust.heightmap([source],33)
+	var changes := Adjust.align([target],terrain,0.5)
+	var ok := terrain.generate_mesh() != null and changes.has(target)
+	if ok:
+		ok = absf(changes[target].get_aabb().position.y-4.5) < 0.02
+	source.free()
+	target.free()
 	return ok

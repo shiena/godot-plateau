@@ -12,6 +12,9 @@ var value := LineEdit.new()
 var color := ColorPickerButton.new()
 var material := EditorResourcePicker.new()
 var granularity := OptionButton.new()
+var surface: PLATEAUHeightMapData
+var resolution := SpinBox.new()
+var offset := SpinBox.new()
 var status := Label.new()
 
 func row(controls: Array) -> void:
@@ -52,6 +55,15 @@ func setup(host: EditorPlugin) -> void:
 	for title_text in ["Atomic feature","Primary feature","Area"]:
 		granularity.add_item(title_text)
 	row(["Granularity",granularity,button("Create regrouped copy",regroup)])
+	resolution.min_value = 17
+	resolution.max_value = 2049
+	resolution.value = 257
+	offset.min_value = -100
+	offset.max_value = 100
+	offset.step = 0.05
+	offset.suffix = "m"
+	row(["Resolution",resolution,button("Use as terrain",capture.bind(false)),button("Create terrain",capture.bind(true))])
+	row(["Height offset",offset,button("Align selected meshes",align_selection)])
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.text = "Select imported meshes or their parent. Empty filters include all features."
 	box.add_child(status)
@@ -143,3 +155,31 @@ func publish(root: Node3D, branch: Node3D, items: Array) -> void:
 		history.add_undo_property(mi,"visible",mi.visible)
 	history.commit_action()
 	status.text = "Created a copy and hid %d source meshes." % items.size()
+
+func capture(create: bool) -> void:
+	var items := selected()
+	var root := EditorInterface.get_edited_scene_root() as Node3D
+	if items.is_empty() or not root:
+		status.text = "Select the relief meshes in a 3D scene."
+		return
+	surface = Adjust.heightmap(items,int(resolution.value))
+	if not surface:
+		status.text = "Could not sample terrain."
+		return
+	status.text = "Terrain sampled. Select target meshes, then align."
+	if create:
+		var mesh := surface.generate_mesh()
+		if not mesh:
+			status.text = "Terrain mesh generation failed."
+			return
+		var mi := MeshInstance3D.new()
+		mi.name = "Terrain"
+		mi.mesh = mesh
+		mi.transform = root.global_transform.affine_inverse()
+		publish(root,mi,items)
+
+func align_selection() -> void:
+	if not surface:
+		status.text = "Choose terrain first."
+		return
+	replace_meshes(Adjust.align(selected(),surface,offset.value))
