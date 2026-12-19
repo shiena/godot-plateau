@@ -2,6 +2,7 @@
 extends SceneTree
 
 const ENTRY := "res://samples/street_walk/street_walk.tscn"
+const Loop = preload("res://samples/street_walk/block_loop.gd")
 
 func _init() -> void:
 	_run.call_deferred()
@@ -26,12 +27,54 @@ func _route(city: Node) -> bool:
 	for i in arrays[Mesh.ARRAY_INDEX]:
 		var p: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
 		triangles.append(Vector2(p.x, p.z))
-	for i in ceili(city.HALF * 4.0):
-		var point: Vector3 = city.route(i * 0.5)
-		if not _on_walk(point, triangles):
-			print("Outside sidewalk at ", i * 0.5, " ", point)
+	var buildings := map.surface_get_arrays(map.surface_find_by_name("Buildings"))
+	var low := PackedVector2Array()
+	var indices: PackedInt32Array = buildings[Mesh.ARRAY_INDEX]
+	var points: PackedVector3Array = buildings[Mesh.ARRAY_VERTEX]
+	for face in range(0, indices.size(), 3):
+		var a := points[indices[face]]
+		var b := points[indices[face + 1]]
+		var c := points[indices[face + 2]]
+		if maxf(a.y, maxf(b.y, c.y)) < 2.2 and absf((b-a).cross(c-a).y) > 0.0001:
+			low.append_array(PackedVector2Array([Vector2(a.x,a.z), Vector2(b.x,b.z), Vector2(c.x,c.z)]))
+	var used := {}
+	var avenue := city.get_node("Avenue")
+	for i in ceili(Loop.LAP * 4.0):
+		var point: Vector3 = city.route(i * 0.25)
+		var next: Vector3 = city.route(i * 0.25 + 0.25)
+		var pos := Vector2(point.x, point.z)
+		if absf(point.distance_to(next) - 0.25) > 0.001 or _on_walk(point, low):
+			print("Blocked or discontinuous route at ", point)
 			return false
-	return city.route(0).is_equal_approx(city.route(city.HALF * 2))
+		for tree in avenue.obstacles:
+			if pos.distance_to(tree) < 0.65:
+				print("Obstacle at ", point)
+				return false
+		for planter in avenue.planters:
+			if planter.grow(0.4).has_point(point):
+				print("Planter at ", point)
+				return false
+		if not city.district.intersect_segment(point + Vector3.UP * 0.01, point + Vector3.UP * 2).is_empty():
+			print("Insufficient clearance at ", point)
+			return false
+		if _on_walk(point, triangles):
+			continue
+		var found := false
+		for crossing in Loop.CROSSINGS:
+			if crossing.has_point(pos):
+				used[crossing] = true
+				found = true
+		if not found:
+			print("Outside sidewalk and crossings at ", point)
+			return false
+	print("Loop length=", Loop.LAP, " crossings=", used.size())
+	for d in [0.0, Loop.START, Loop.HALF, Loop.LAP]:
+		var point: Vector3 = city.route(d)
+		var before: Vector3 = city.route(d - 0.05)
+		var after: Vector3 = city.route(d + 0.05)
+		if not point.is_equal_approx(city.route(d + Loop.LAP)) or before.direction_to(point).dot(point.direction_to(after)) < 0.999:
+			return false
+	return used.size() == Loop.CROSSINGS.size()
 
 func _metadata(city: Node) -> bool:
 	var mi: MeshInstance3D = city.get_node("Shinjuku")
@@ -81,15 +124,26 @@ func _tour(city: Node) -> bool:
 	if not _views(city, records):
 		print("Landmark camera selection failed")
 		return false
+	# Face the hotel from the narrow eastern sidewalk at local z = -98.
+	city.distance = Loop.LONG + Loop.TURN + (Loop.NORTH - Loop.RADIUS + 98.0)
+	city.orbit = -PI * 0.5
 	city.reset_view()
+	var clipped: bool = city.camera.position.x > 242.7 and city.boom < 1.0
+	city.orbit = 2.83
+	if not clipped:
+		print("Camera passed into a building ",city.camera.position)
+		return false
 	var previous := ""
 	var times := PackedInt32Array()
 	var names := []
-	for second in 640:
+	city.distance = city.START
+	city.reset_view()
+	for second in ceili(Loop.LAP / city.SPEED):
 		for i in 5:
 			city._process(0.2)
 		var id: String = city.landmarks.current
 		if not records.has(id):
+			print("Missing label at ", second, " ",city.distance)
 			return false
 		if previous != id:
 			var label: String = records[id].attributes["gml:name"]
@@ -104,7 +158,7 @@ func _tour(city: Node) -> bool:
 	for i in range(1, times.size()):
 		if times[i] - times[i-1] < 30:
 			return false
-	return names == ["京王プラザホテル", "新宿住友ビル", "東京都庁第一本庁舎", "新宿住友ビル", "京王プラザホテル"]
+	return names == ["京王プラザホテル", "新宿ＮＳビル", "東京都庁第一本庁舎", "新宿住友ビル", "京王プラザホテル"]
 
 func _panel(city: Node) -> bool:
 	city.get_node("Avenue").set_process(false)
@@ -129,9 +183,10 @@ func _panel(city: Node) -> bool:
 	ok = ok and panel.modulate.a == 1 and highlight.opacity == 1 and panel.details.text.contains("地上52階")
 	panel.present(source, highlight, "", 0.30)
 	ok = ok and not panel.visible and highlight.selected_id.is_empty()
-	for view in [[210, 0.97], [61, -1.70], [-68, 1.10]]:
-		city.character = city.Character.SOPHIA if view[0] == 61 else city.Character.GOBOT
-		city.distance = view[0] - city.WEST
+	var start := Loop.WEST + Loop.RADIUS
+	for view in [[210 - start, 0.97], [61 - start, -1.70], [663.0, -1.58], [-68 - start, 1.10]]:
+		city.character = city.Character.SOPHIA if view[1] < 0 else city.Character.GOBOT
+		city.distance = view[0]
 		city.orbit = view[1]
 		city.pitch = -0.04
 		city.zoom = 5.5
@@ -219,10 +274,11 @@ func _run() -> void:
 	ok = await _gait(sophia) and ok
 	ok = await _switch(city, actor) and ok
 	var camera: Camera3D = city.camera
-	for d in [city.START, city.LENGTH - 1, city.LENGTH + city.HALF - 1]:
+	for d in [city.START, Loop.LONG - 1, Loop.HALF - Loop.TURN - 1,
+			Loop.HALF + Loop.LONG - 1, Loop.LAP - Loop.TURN - 1]:
 		city.distance = d
 		city.reset_view()
-		for i in 120:
+		for i in 180:
 			city._process(0.1)
 			for h in [0.0, 1.65]:
 				var p: Vector3 = actor.global_position + Vector3.UP * h
@@ -231,7 +287,7 @@ func _run() -> void:
 					ok = false
 					break
 	# Sweep the orbit across a tree at a known position along the avenue.
-	city.distance = 71.0 + 168.0
+	city.distance = city.START - 2.0
 	city.reset_view()
 	var shortest := 1.0
 	for i in 72:

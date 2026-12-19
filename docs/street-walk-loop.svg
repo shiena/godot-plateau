@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="468" viewBox="0 0 900 468" role="img" aria-labelledby="title desc">
+  <title id="title">西新宿の歩行デモの周回経路</title>
+  <desc id="desc">京王プラザホテル付近を出発して時計回りに進み、横断歩道を4か所渡って、都庁側から都道4号へ戻る。</desc>
+  <defs>
+    <path id="arrow" d="M-8 -8 4 0 -8 8" fill="none" stroke="#74f0eb" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="crossing">
+      <rect x="-20" y="-13" width="40" height="26" rx="4" fill="#102236"/>
+      <path d="M-14 0 H15" stroke="#fafcff" stroke-width="18" stroke-dasharray="3 3.5"/>
+    </g>
+  </defs>
+  <rect width="900" height="468" rx="18" fill="#102236"/>
+  <g fill="#1b3850" stroke="#305168" stroke-width="1.5">
+    <rect x="116" y="151" width="180" height="163" rx="8"/>
+    <rect x="350" y="151" width="175" height="163" rx="8"/>
+    <rect x="622" y="151" width="163" height="163" rx="8"/>
+    <rect x="350" y="27" width="175" height="49" rx="8"/>
+    <rect x="350" y="394" width="175" height="49" rx="8"/>
+  </g>
+  <g fill="none" stroke="#365368" stroke-width="2" stroke-dasharray="9 8">
+    <path d="M41 89 H859 M41 378 H859 M323 28 V440 M573 28 V440"/>
+  </g>
+  <rect x="79" y="115" width="742" height="236" rx="22" fill="none" stroke="#52d5d6" stroke-width="6"/>
+  <use href="#arrow" transform="translate(258 115)"/>
+  <use href="#arrow" transform="translate(726 115)"/>
+  <use href="#arrow" transform="translate(821 232) rotate(90)"/>
+  <use href="#arrow" transform="translate(705 351) rotate(180)"/>
+  <use href="#arrow" transform="translate(232 351) rotate(180)"/>
+  <use href="#arrow" transform="translate(79 230) rotate(-90)"/>
+  <use href="#crossing" transform="translate(821 185) rotate(90)"/>
+  <use href="#crossing" transform="translate(821 281) rotate(90)"/>
+  <use href="#crossing" transform="translate(582 351)"/>
+  <use href="#crossing" transform="translate(533 351)"/>
+  <circle cx="660" cy="115" r="10" fill="#ffc566" stroke="#102236" stroke-width="3"/>
+  <g font-family="Noto Sans JP, Yu Gothic, sans-serif" text-anchor="middle" font-size="17" fill="#f7fbff">
+    <text x="438" y="58">新宿住友ビル</text>
+    <text x="438" y="425">新宿ＮＳビル</text>
+    <text x="206" y="239">東京都庁第一本庁舎</text>
+    <text x="704" y="239">京王プラザホテル</text>
+    <text x="660" y="78" fill="#ffc566" font-weight="bold">出発地点</text>
+    <text x="175" y="77" fill="#afc9db">都道4号</text>
+    <text x="438" y="208" font-size="22" font-weight="bold">西新宿</text>
+    <text x="438" y="242" fill="#74f0eb">一周 約1 km</text>
+    <text x="438" y="270" fill="#cfdfeb">約17分21秒</text>
+    <text x="189" y="424" fill="#afc9db" font-size="15">デモの経路図（縮尺なし）</text>
+    <use href="#crossing" transform="translate(620 418)"/>
+    <text x="735" y="424" fill="#afc9db" font-size="15">デモ用の横断歩道</text>
+  </g>
+</svg>

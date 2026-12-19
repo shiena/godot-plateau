@@ -1,6 +1,7 @@
 extends Node3D
 
 ## Street furniture is decorative. The road and building mesh comes from PLATEAU.
+const Loop = preload("res://samples/street_walk/block_loop.gd")
 const TAUPE := Color("b9b1a0")
 const STEEL := Color("2b4248")
 const WOOD := Color("99512c")
@@ -36,10 +37,11 @@ func _ready() -> void:
 	_kiosk(179, "COFFEE", Color("cd532b"))
 	for x in range(-77, 238, 12):
 		_tree(x, -9.25, 1.0)
-		_tree(x + 5, -19.55, 0.84)
+		var inner := mini(x + 5, 237)
+		_tree(inner, -19.55, 0.84)
 		_tree(x, 10.1, 1.07)
 		_planter(x, -9.25)
-		_planter(x + 5, -19.55)
+		_planter(inner, -19.55)
 		if (x + 77) % 24 == 0:
 			_light(x + 4, -8.55, 1)
 			_light(x + 4, 9.15, -1)
@@ -50,6 +52,7 @@ func _ready() -> void:
 		_hedge(x, 0.08, 0.85, 3.8)
 	for x in range(-80, 241, 20):
 		_tree(x, 18.0, 1.24)
+	_block()
 	_build_batch()
 	_traffic()
 
@@ -106,6 +109,59 @@ func _road() -> void:
 	for x in range(-78, 238, 18):
 		_add(pole, Vector3(x,0.125,-15.45), Vector3(0.58,0.012,0.58), STEEL)
 		_add(pole, Vector3(x,0.133,-15.45), Vector3(0.49,0.01,0.49), Color("536369"))
+
+func _block() -> void:
+	for crossing: Rect2 in Loop.CROSSINGS:
+		var across := crossing.size.x > crossing.size.y
+		var center := crossing.get_center()
+		var size := crossing.size
+		var span := maxf(size.x, size.y)
+		var stripes := floori(span / 0.82)
+		var origin := Vector3(center.x, 0.06, center.y)
+		_add(box, origin, Vector3(size.x, 0.122, size.y), Color("484c52"))
+		for i in stripes:
+			var along := (i - (stripes - 1) * 0.5) * 0.82
+			var offset := Vector3(along, 0.062, 0) if across else Vector3(0, 0.062, along)
+			var paint := Vector3(0.42, 0.002, 3.12) if across else Vector3(3.12, 0.002, 0.42)
+			_add(box, origin + offset, paint, PAINT)
+		for side in [-1, 1]:
+			var delta: float = (span / 2.0 + 0.36) * side
+			var tile := Vector3(delta, 0.064, 0) if across else Vector3(0, 0.064, delta)
+			var pad := Vector3(0.42, 0.008, 2.9) if across else Vector3(2.9, 0.008, 0.42)
+			_add(box, origin + tile, pad, Color("f4ac36"))
+	# Dress the three additional streets with the same batched props as the avenue.
+	for z in range(-158, -24, 12):
+		if absf(z + 72.6) > 7 and absf(z + 129.6) > 7:
+			_tree(247.0, z, 0.86)
+		_tree(-103.25, z, 1.06)
+		_tree(270.0, z, 1.12)
+		_tree(-134.0, z, 1.15)
+	for x in range(-88, 231, 12):
+		if absf(x + 47) < 18 or (x > 109 and x < 151):
+			continue
+		_tree(x, -179.3, 0.91)
+		_tree(x + 3, -201.2, 1.15)
+		if (x + 88) % 24 == 0:
+			_light(x + 4, -179.55, -1)
+			_bench(x + 7, -175.8)
+	for x in [-169, 298]:
+		for z in range(-196, -20, 16):
+			_tree(x, z, 1.45)
+	for z in range(-158, -24, 8):
+		for x in [-126, -111, 252, 264]:
+			_add(box, Vector3(x, 0.008, z), Vector3(0.14, 0.01, 3.8), PAINT)
+	for x in range(-94, 239, 8):
+		for z in [-184.6, -195.2]:
+			_add(box, Vector3(x, 0.008, z), Vector3(3.8, 0.01, 0.14), PAINT)
+	# Support the elevated solids on either side of the passage.
+	for z in [-171.0, -208.0]:
+		for x in [-49, -44.6]:
+			_add(box, Vector3(x, 3.3, z), Vector3(1.6, 6.6, 2.4), TAUPE)
+			_add(box, Vector3(x, 6.16, z), Vector3(3.1, 0.9, 3.1), STEEL)
+	for x in [-54.0, -46.8, -39.0]:
+		_add(box, Vector3(x, 6.5, -189.9), Vector3(0.44, 0.21, 26.5), STEEL)
+		for z in range(-201, -174, 5):
+			_add(box, Vector3(x, 6.37, z), Vector3(0.34, 0.08, 2.4), PAINT)
 
 func _tree(x: float, z: float, size: float) -> void:
 	var foot := Vector3(x,0.12,z)

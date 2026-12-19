@@ -6,6 +6,15 @@ const AVENUE := "tran_59a02779-1467-4782-b9b9-420572c4604b"
 const NAMES := ["Road", "Paving", "Median", "Buildings"]
 const OUTPUT := "res://samples/street_walk/shinjuku.res"
 
+# These three solids cross Route 3 above the street. Preserve their vertical
+# separation from the first government building's ground in this flat scene.
+const STREET_BASE := 34.63
+const OVERHEAD := [
+	"bldg_5da56097-5f78-481b-bcb6-a50a2d6aaad1",
+	"bldg_45b5ce7d-13c7-4af9-bf5f-a0bb5d7ddbd0",
+	"bldg_48ac9ff7-9deb-47dd-b092-f95946ceefc2",
+]
+
 var surfaces: Array[SurfaceTool] = []
 var counts := [0, 0, 0, 0]
 var route_found := false
@@ -66,9 +75,13 @@ func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> voi
 	if not part.mesh:
 		return
 	var ids := part.get_city_object_index_map()
+	# Secondary medians pass beneath the walkways at flattened grade separations.
+	var median_height := 0.16 if part.gml_id == AVENUE else 0.10
 	var features := part.get_features()
 	var seed_color := Color(float(hash(part.gml_id) % 251) / 250.0, 0, 0)
 	var ground := (local * part.mesh.get_aabb()).position.y
+	if building and part.gml_id in OVERHEAD:
+		ground = STREET_BASE
 	var feature_index := city_objects.size()
 	var included := false
 	var named := building and part.attributes.has("gml:name")
@@ -97,7 +110,7 @@ func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> voi
 			for j in 3:
 				var vertex := vertices[indices[face + j]]
 				if not building:
-					vertex.y = [0.0, 0.12, 0.16][surface]
+					vertex.y = [0.0, 0.12, median_height][surface]
 				if named:
 					footprint.append(Vector2(vertex.x, vertex.z))
 				surfaces[surface].set_uv2(Vector2(feature_index, -1))

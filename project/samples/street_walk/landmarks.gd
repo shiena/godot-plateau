@@ -4,7 +4,7 @@ extends RefCounted
 const INTERVAL := 0.2
 const HOLD := 1.0
 const VIEW_BONUS := 22.0
-const HYSTERESIS := 5.0
+const HYSTERESIS := 10.0
 const RANGE_LIMIT := 85.0
 
 var current := ""

@@ -1,15 +1,8 @@
 extends Node3D
 
-# The two straight sections lie on the same broad PLATEAU sidewalk.
-const WEST := -71.0
-const EAST := 229.0
-const LENGTH := EAST - WEST
-const RADIUS := 2.15
-const HALF := LENGTH + PI * RADIUS
-const HEIGHT := 0.12
-const CENTER := -14.1
-const START := 241.0
-
+const Loop = preload("res://samples/street_walk/block_loop.gd")
+const START := Loop.START
+const SPEED := 0.96
 const Landmarks = preload("res://samples/street_walk/landmarks.gd")
 
 enum Character { GOBOT, SOPHIA }
@@ -24,6 +17,7 @@ enum Character { GOBOT, SOPHIA }
 var actor: Node3D
 @onready var camera: Camera3D = $Camera3D
 @onready var landmarks := Landmarks.new($Shinjuku.mesh)
+@onready var district: TriangleMesh = $Shinjuku.mesh.generate_triangle_mesh()
 var distance := START
 var orbit := 0.0
 var opening := 0.0
@@ -57,13 +51,7 @@ func _exit_tree() -> void:
 	get_viewport().msaa_3d = prior_msaa
 
 func route(metres: float) -> Vector3:
-	var d := fposmod(metres, HALF * 2.0)
-	var side := 1.0 if d < HALF else -1.0
-	d = fposmod(d, HALF)
-	var pivot := EAST if side > 0 else WEST
-	var angle := maxf(0, d - LENGTH) / RADIUS
-	var x := pivot + side * (minf(0, d - LENGTH) + RADIUS * sin(angle))
-	return Vector3(x, HEIGHT, CENTER - side * RADIUS * cos(angle))
+	return Loop.position_at(metres)
 
 func reset_view() -> void:
 	following = route(distance)
@@ -76,7 +64,7 @@ func reset_view() -> void:
 
 func _process(delta: float) -> void:
 	if walking:
-		distance += delta * 0.96
+		distance += delta * SPEED
 	idle += delta
 	if opening < 7.0:
 		if walking:
@@ -107,6 +95,10 @@ func _update_view(dt: float) -> void:
 	var focus := following + shoulder + Vector3.UP * 1.03
 	var offset := (Vector3.UP * sin(pitch) - direction * cos(pitch)) * zoom
 	var limit: float = $Avenue.clearance(focus, focus + offset)
+	# Side views on the narrower sidewalks can swing behind facades.
+	var hit := district.intersect_segment(focus, focus + offset)
+	if not hit.is_empty():
+		limit = minf(limit, maxf(0.1, focus.distance_to(hit.position) - 0.25) / zoom)
 	boom = minf(limit, lerpf(boom, limit, 1.0 - exp(-5.0 * dt)))
 	camera.position = focus + offset * boom
 	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(24.5)) / maxf(0.4, boom)))
