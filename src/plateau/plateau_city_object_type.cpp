@@ -47,22 +47,24 @@ int64_t PLATEAUCityObjectTypeNode::get_package() const {
 }
 
 void PLATEAUCityObjectTypeNode::set_parent(const Ref<PLATEAUCityObjectTypeNode> &parent) {
-    parent_ = parent;
+    parent_id_ = parent.is_valid() ? parent->get_instance_id() : 0;
 }
 
 Ref<PLATEAUCityObjectTypeNode> PLATEAUCityObjectTypeNode::get_parent() const {
-    return parent_;
+    return Ref<PLATEAUCityObjectTypeNode>(Object::cast_to<PLATEAUCityObjectTypeNode>(ObjectDB::get_instance(parent_id_)));
 }
 
 void PLATEAUCityObjectTypeNode::add_child(const Ref<PLATEAUCityObjectTypeNode> &child) {
-    if (child.is_valid()) {
-        children_.append(child);
-        child->set_parent(Ref<PLATEAUCityObjectTypeNode>(this));
+    if (child.is_null() || child->get_parent().is_valid()) return;
+    for (Ref<PLATEAUCityObjectTypeNode> node(this); node.is_valid(); node = node->get_parent()) {
+        if (node == child) return;
     }
+    children_.append(child);
+    child->set_parent(Ref<PLATEAUCityObjectTypeNode>(this));
 }
 
 TypedArray<PLATEAUCityObjectTypeNode> PLATEAUCityObjectTypeNode::get_children() const {
-    return children_;
+    return children_.duplicate();
 }
 
 int PLATEAUCityObjectTypeNode::get_child_count() const {
