@@ -4,6 +4,18 @@ extends Node3D
 ## Pass model IDs to rebuild only the selected roads and their junctions.
 enum Crosswalk { ALL, EXISTING, NONE }
 
+@export_range(0.0, 1.0, 0.01, "suffix:m") var sidewalk_height := 0.15:
+	set(value):
+		sidewalk_height = value
+		if is_node_ready() and has_method("refresh_paint"):
+			call("refresh_paint")
+
+@export_range(0.0, 1.0, 0.01, "suffix:m") var median_height := 0.2:
+	set(value):
+		median_height = value
+		if is_node_ready() and has_method("refresh_paint"):
+			call("refresh_paint")
+
 var pavement := StandardMaterial3D.new()
 var paint := StandardMaterial3D.new()
 var sidewalk := StandardMaterial3D.new()
@@ -211,6 +223,8 @@ static func _raised(out: PackedVector3Array, inside: PLATEAURnWay, outside: PLAT
 		var c := inside.get_lerp_point(stations[i+1])
 		var e := outside.get_lerp_point(stations[i+1])
 		_quad(out, a+up, b+up, c+up, e+up)
+		if height <= 0:
+			continue
 		for pair in [[a,c], [e,b], [b,a] if i == 0 else [], [c,e] if i == stations.size()-2 else []]:
 			if pair.is_empty():
 				continue
@@ -226,10 +240,10 @@ func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: P
 		var outside: PLATEAURnWay = walk.get_outside_way()
 		if not inside or not outside:
 			continue
-		_raised(footpath, inside, outside, 0.15)
+		_raised(footpath, inside, outside, sidewalk_height)
 	if item is PLATEAURnRoad and item.get_median_lane():
 		var median: PLATEAURnLane = item.get_median_lane()
-		_raised(footpath, median.get_left_way(), median.get_right_way(), 0.2)
+		_raised(footpath, median.get_left_way(), median.get_right_way(), median_height)
 	var surfaces := [geometry, markings, footpath]
 	var materials := [pavement, paint, sidewalk]
 	for part in surfaces.size():
