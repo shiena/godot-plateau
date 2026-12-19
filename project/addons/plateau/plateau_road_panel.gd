@@ -4,6 +4,7 @@ extends VBoxContainer
 const Layer = preload("plateau_road_layer.gd")
 const Source = preload("plateau_road_source.gd")
 const Geometry = preload("plateau_road_geometry.gd")
+const Operations = preload("plateau_road_operations.gd")
 
 var plugin: EditorPlugin
 var layer: Layer
@@ -24,6 +25,15 @@ var sides := OptionButton.new()
 var vertices := OptionButton.new()
 var width := SpinBox.new()
 var remove_point: Button
+var tabs := TabContainer.new()
+var count := SpinBox.new()
+var target_width := SpinBox.new()
+var walk_side := OptionButton.new()
+var walk_segment := OptionButton.new()
+var walk_width := SpinBox.new()
+var walks := OptionButton.new()
+var convert: Button
+var merge_walk: Button
 
 func setup(editor: EditorPlugin) -> void:
 	plugin = editor
@@ -69,11 +79,15 @@ func setup(editor: EditorPlugin) -> void:
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(inspector)
 	details.add_theme_font_size_override("font_size", roundi(15 * EditorInterface.get_editor_scale()))
-	inspector.add_child(details)
+	var selection_row := HFlowContainer.new()
+	inspector.add_child(selection_row)
+	selection_row.add_child(details)
+	convert = _button(selection_row, "Convert", "To junction", _operate.bind("Convert"))
 	ids.editable = false
 	ids.placeholder_text = "No source ID"
 	inspector.add_child(ids)
 	_setup_shape_tools()
+	_setup_operations()
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(status)
 	files.title = "Open LOD1 road files"
@@ -178,6 +192,18 @@ func choose(id: int) -> void:
 	if layer:
 		layer.select_item(id)
 	var item: PLATEAURnRoadBase = layer.items.get(id) if layer else null
+	var road := item as PLATEAURnRoad
+	convert.visible = item != null
+	convert.text = "To junction" if road else "To road"
+	tabs.visible = layer != null
+	var was_disabled := tabs.is_tab_disabled(0)
+	tabs.set_tab_disabled(0, road == null)
+	tabs.set_tab_disabled(1, road == null)
+	if not road:
+		tabs.current_tab = 2
+	elif was_disabled:
+		tabs.current_tab = 0
+	_refresh_walks()
 	_select_road(item as PLATEAURnRoad)
 	ids.visible = item != null
 	ids.text = ", ".join(item.get_gml_ids()) if item else ""
@@ -264,7 +290,7 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 		return false
 	if event.pressed:
 		var way := _way()
-		if way and handles.begin(camera, event.position, layer, way):
+		if tabs.current_tab == 0 and way and handles.begin(camera, event.position, layer, way):
 			vertices.select(handles.index)
 			_sync_vertex()
 			return true
@@ -279,7 +305,10 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 func _setup_shape_tools() -> void:
 	handles.radius *= EditorInterface.get_editor_scale()
 	picking.toggled.connect(func(_on): _cancel_drag())
-	inspector.add_child(shape_tools)
+	inspector.add_child(tabs)
+	shape_tools.name = "Lane"
+	tabs.add_child(shape_tools)
+	tabs.tab_changed.connect(func(_i): _cancel_drag())
 	var config := HFlowContainer.new()
 	shape_tools.add_child(config)
 	config.add_child(lanes)
@@ -314,8 +343,7 @@ func _way() -> PLATEAURnWay:
 func _select_road(road: PLATEAURnRoad) -> void:
 	var index := lanes.selected
 	lanes.clear()
-	shape_tools.visible = road != null and road.get_main_lane_count() > 0
-	if not shape_tools.visible:
+	if not road or road.get_main_lane_count() == 0:
 		return
 	for i in road.get_main_lane_count():
 		lanes.add_item("Lane %d" % (i + 1))
@@ -347,7 +375,7 @@ func draw_handles(overlay: Control) -> void:
 	if not is_visible_in_tree() or not picking.button_pressed or not layer or not layer.is_visible_in_tree():
 		return
 	var way := _way()
-	if way:
+	if way and tabs.current_tab == 0:
 		handles.draw(overlay, layer, way, vertices.selected)
 
 func _edit_shape(action: String) -> void:
@@ -396,3 +424,113 @@ func commit_model(action: String, model: PLATEAURnModel) -> bool:
 	history.commit_action()
 	notice(action + " applied. Undo with the editor’s Undo command.")
 	return true
+
+func _measure(parent: Control, field: SpinBox, initial: float) -> void:
+	field.min_value = 0.1
+	field.max_value = 100
+	field.step = 0.1
+	field.value = initial
+	field.suffix = "m"
+	parent.add_child(field)
+
+func _setup_operations() -> void:
+	var split := HFlowContainer.new()
+	shape_tools.add_child(split)
+	count.min_value = 2
+	count.max_value = 64
+	count.value = 2
+	split.add_child(count)
+	_button(split, "SplitLane", "Split lane", _operate.bind("Split lane")).tooltip_text = "Continue the split to the next junction in both directions"
+	_button(split, "Align", "Align borders", _operate.bind("Align borders"))
+
+	var sidewalk := VBoxContainer.new()
+	sidewalk.name = "Sidewalks"
+	tabs.add_child(sidewalk)
+	var strip := HFlowContainer.new()
+	sidewalk.add_child(strip)
+	walk_side.add_item("Road left")
+	walk_side.add_item("Road right")
+	walk_side.item_selected.connect(func(_i): _refresh_walks())
+	strip.add_child(walk_side)
+	strip.add_child(walk_segment)
+	_measure(strip, walk_width, 1.5)
+	_button(strip, "AddWalk", "Add segment", _operate.bind("Add sidewalk"))
+	var merge := HFlowContainer.new()
+	sidewalk.add_child(merge)
+	merge.add_child(walks)
+	merge_walk = _button(merge, "MergeWalk", "Join neighbor", _operate.bind("Join sidewalks"))
+
+	var network := VBoxContainer.new()
+	network.name = "Whole layer"
+	tabs.add_child(network)
+	_label(network, "Applies to every compatible road in this layer.")
+	var batch := HFlowContainer.new()
+	network.add_child(batch)
+	_measure(batch, target_width, 3.0)
+	_button(batch, "SplitWidth", "Split by width", _operate.bind("Split by width"))
+	_button(batch, "MergeRoads", "Merge roads", _operate.bind("Merge roads"))
+
+func _refresh_walks() -> void:
+	var index := walk_segment.selected
+	walk_segment.clear()
+	walks.clear()
+	var road := _road()
+	if not road:
+		return
+	var way := road.get_merged_side_way(walk_side.selected == 0)
+	if way:
+		for i in way.get_point_count() - 1:
+			walk_segment.add_item("Segment %d" % (i + 1))
+		walk_segment.select(clampi(index, 0, walk_segment.item_count - 1))
+	var list := road.get_sidewalks()
+	for i in list.size():
+		var side := "Left" if list[i].get_lane_type() == PLATEAURnSideWalk.SIDEWALK_LEFT_LANE else "Right"
+		walks.add_item("%s · %d" % [side, i + 1])
+	merge_walk.disabled = list.size() < 2
+	walks.visible = not list.is_empty()
+
+func _operate(action: String) -> void:
+	if not layer:
+		return
+	var model := layer.editable_copy()
+	var road := Geometry.road_by_id(model, layer.selected_id)
+	if not road and action not in ["Convert", "Split by width", "Merge roads"]:
+		return
+	var message := ""
+	var changed := 0
+	match action:
+		"Split by width":
+			changed = model.split_lanes_by_width(target_width.value)
+			if not changed:
+				message = "No continuous roads are wide enough for this split."
+		"Merge roads":
+			changed = model.merge_road_groups()
+			if not changed:
+				message = "No consecutive roads with compatible endpoints and lanes."
+		"Convert":
+			var result: PLATEAURnRoadBase
+			if road:
+				result = model.convert_road_to_intersection(road)
+				action = "Convert road to junction"
+			else:
+				for junction in model.get_intersections():
+					if junction.id == layer.selected_id:
+						result = model.convert_intersection_to_road(junction)
+				action = "Convert junction to road"
+			if not result:
+				message = "Cannot convert these connections. Check for branches, adjacent junctions or lane mismatches."
+		"Align borders":
+			road.align_lane_borders()
+		"Split lane":
+			if not Operations.split(road, lanes.selected, int(count.value)):
+				message = "The selected lane cannot be split across this road group."
+		"Add sidewalk":
+			if not Operations.add_walk(road, walk_side.selected == 0, walk_segment.selected, walk_width.value):
+				message = "The segment is occupied or the sidewalk is too wide."
+		"Join sidewalks":
+			if not Operations.merge_walks(road, walks.selected):
+				message = "No adjacent sidewalk with matching endpoints."
+	if not message.is_empty():
+		notice(message, true)
+	elif commit_model(action, model) and changed:
+		notice("%s · %d roads %s" % [action, changed, "split" if action == "Split by width" else "absorbed"])

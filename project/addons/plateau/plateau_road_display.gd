@@ -6,10 +6,12 @@ enum Crosswalk { ALL, EXISTING, NONE }
 
 var pavement := StandardMaterial3D.new()
 var paint := StandardMaterial3D.new()
+var sidewalk := StandardMaterial3D.new()
 var _instances := {}
 var _crossings := {}
 
 func _init() -> void:
+	sidewalk.albedo_color = Color(0.5, 0.54, 0.57)
 	pavement.albedo_color = Color(0.23,0.24,0.25)
 	paint.albedo_color = Color(0.95,0.94,0.9)
 
@@ -152,8 +154,22 @@ static func _quad(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d
 
 func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: PackedVector3Array) -> void:
 	var mesh := ArrayMesh.new()
-	for part in 2:
-		var points := geometry if part == 0 else markings
+	var footpath := PackedVector3Array()
+	for walk in item.get_sidewalks():
+		var inside: PLATEAURnWay = walk.get_inside_way()
+		var outside: PLATEAURnWay = walk.get_outside_way()
+		if not inside or not outside:
+			continue
+		var stations := _stations(inside, outside)
+		for i in stations.size() - 1:
+			var a: float = stations[i]
+			var b: float = stations[i + 1]
+			_quad(footpath, inside.get_lerp_point(a), outside.get_lerp_point(a),
+					inside.get_lerp_point(b), outside.get_lerp_point(b))
+	var surfaces := [geometry, markings, footpath]
+	var materials := [pavement, paint, sidewalk]
+	for part in surfaces.size():
+		var points: PackedVector3Array = surfaces[part]
 		if points.is_empty():
 			continue
 		var arrays := []
@@ -164,7 +180,7 @@ func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: P
 		normals.fill(Vector3.UP)
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-		mesh.surface_set_material(mesh.get_surface_count()-1,pavement if part == 0 else paint)
+		mesh.surface_set_material(mesh.get_surface_count()-1,materials[part])
 	var mi := get_surface(item.id)
 	if not mi:
 		mi = MeshInstance3D.new()

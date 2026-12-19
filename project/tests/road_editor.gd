@@ -108,5 +108,54 @@ func _run() -> void:
 	panel._edit_shape("Move point")
 	ok = ok and target.network_data == before
 	viewport.free()
+	panel.choose(target.model.get_intersections()[0].id)
+	var fork := target.network_data
+	panel.convert.pressed.emit()
+	ok = ok and target.network_data == fork and "Cannot convert" in panel.status.text
+	panel.choose(target.model.get_roads()[0].id)
+	panel.find_child("SplitLane", true, false).pressed.emit()
+	ok = ok and panel._road().get_main_lane_count() == 2
+	ok = ok and target.model.get_intersections()[0].get_borders().size() == 4
+	ok = ok and history.undo() and target.network_data == fork
+
+	var strips: Array[PLATEAUMeshData] = []
+	for i in 3:
+		strips.append(Roads.strip("road%d" % i, Vector3.RIGHT * 10 * i, Vector3.RIGHT * 10 * (i + 1)))
+	panel.create_layer(root, PLATEAURnModel.create_from_mesh_data(strips))
+	await get_tree().process_frame
+	var chain := panel.layer
+	panel.choose(chain.model.get_roads()[1].id)
+	var mid := chain.selected_id
+	panel.convert.pressed.emit()
+	ok = ok and chain.items[mid] is PLATEAURnIntersection and chain.model.get_road_count() == 2
+	panel.convert.pressed.emit()
+	ok = ok and chain.items[mid] is PLATEAURnRoad and chain.model.get_road_count() == 3
+	panel.find_child("SplitLane", true, false).pressed.emit()
+	for piece in chain.model.get_roads():
+		ok = ok and piece.get_main_lane_count() == 2
+	ok = ok and history.undo()
+	panel.target_width.value = 2.0
+	panel.find_child("SplitWidth", true, false).pressed.emit()
+	ok = ok and panel._road().get_right_lane_count() == 1
+	panel.find_child("MergeRoads", true, false).pressed.emit()
+	ok = ok and chain.model.get_road_count() == 1
+	panel.choose(chain.model.get_roads()[0].id)
+	ok = ok and "road1" in panel.ids.text and panel.walk_segment.item_count == 3
+	var flipped := chain.editable_copy()
+	var lane := flipped.get_roads()[0].get_main_lanes()[0]
+	lane.set_prev_border(lane.get_prev_border().reversed_way())
+	chain.network_data = var_to_bytes(flipped.serialize())
+	panel.find_child("Align", true, false).pressed.emit()
+	lane = panel._road().get_main_lanes()[0]
+	ok = ok and lane.get_prev_border().get_point(0) == lane.get_left_way().get_point(0)
+	panel.tabs.current_tab = 1
+	var add_walk := panel.find_child("AddWalk", true, false)
+	add_walk.pressed.emit()
+	panel.walk_segment.select(1)
+	add_walk.pressed.emit()
+	ok = ok and panel.walks.item_count == 2
+	panel.merge_walk.pressed.emit()
+	ok = ok and panel.walks.item_count == 1 and chain.get_surface(chain.selected_id).mesh.get_surface_count() == 3
+	ok = ok and history.undo() and panel.walks.item_count == 2 and history.redo()
 	print("road editor ok=", ok)
 	get_tree().quit(0 if ok else 1)
