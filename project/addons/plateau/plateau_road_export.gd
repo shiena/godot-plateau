@@ -103,7 +103,7 @@ func save(layer, folder: String) -> Error:
 	endpoints.clear()
 	incoming.clear()
 	outgoing.clear()
-	tables = {"node":[], "link":[], "lane":[], "track":[]}
+	tables = {"node":[], "link":[], "lane":[], "track":[],"signalcontroler":[],"signallight":[],"signalstep":[]}
 	for junction in layer.model.get_intersections():
 		endpoints[junction.id] = true
 		feature("node",{"ID":"Node%d"%junction.id},[junction.get_center()])
@@ -111,6 +111,8 @@ func save(layer, folder: String) -> Error:
 		links(road)
 	for junction in layer.model.get_intersections():
 		tracks(junction)
+		if layer.signal_plans.has(junction.id) and not signals(junction,layer.signal_plans[junction.id]):
+			return ERR_INVALID_DATA
 	for key in tables:
 		var file := FileAccess.open(folder.path_join("roadnetwork_%s.geojson"%key),FileAccess.WRITE)
 		if not file:
@@ -120,3 +122,47 @@ func save(layer, folder: String) -> Error:
 		if file.get_error() != OK:
 			return file.get_error()
 	return OK
+
+func signals(junction: PLATEAURnIntersection, plan: Dictionary) -> bool:
+	var controller := "SignalController%d"%junction.id
+	var ids := PackedStringArray()
+	var center := junction.get_center()
+	var pairs := {}
+	var links_by_road := {}
+	for edge in junction.get_borders():
+		var line := edge.border.line_string
+		if incoming.has(line):
+			links_by_road[edge.get_road().id] = incoming[line]
+	if links_by_road.size() != plan.lights.size() or plan.steps.is_empty():
+		return false
+	for road in plan.lights:
+		if not links_by_road.has(road):
+			return false
+		var record: Dictionary = links_by_road[road]
+		var id := "SignalLight%d_%d_0"%[junction.id,ids.size()]
+		ids.append(id)
+		var lane: PackedVector3Array = record.line.duplicate()
+		lane.reverse()
+		var length := distance(lane)
+		var offset := clampf(plan.lights[road],0.0,length)
+		var point := Paths.Profile.way(lane).get_lerp_point(offset/length if length else 0.0)
+		feature("signallight",{"ID":id,"SIGNALID":controller,"LINKID":record.id,"LANETYPE":"lane","LANEPOS":-1,"DISTANCE":offset},[point])
+	for track in junction.get_tracks():
+		var a: Dictionary = incoming.get(track.from_border.line_string,{})
+		var b: Dictionary = outgoing.get(track.to_border.line_string,{})
+		if not a.is_empty() and not b.is_empty():
+			pairs[a.id+"->"+b.id] = a.road
+	var cycle := 0
+	for i in plan.steps.size():
+		var phase: Dictionary = plan.steps[i]
+		var colors := {"GREEN":[],"YELLOW":[],"RED":[]}
+		for pair in pairs:
+			colors[phase.colors.get(pairs[pair],"RED")].append(pair)
+		cycle += int(phase.seconds)
+		feature("signalstep",{"ID":"SignalStep%d_%d"%[junction.id,i],"SIGNALID":controller,"PATTERNID":1,
+			"ORDER":i,"DURATION":phase.seconds,"SIGLIGHT":":".join(ids),"TYPEMASK":7,
+			"GREEN":":".join(colors.GREEN),"YELLOW":":".join(colors.YELLOW),"RED":":".join(colors.RED)},[center])
+	feature("signalcontroler",{"ID":controller,"ALLOCNODE":"Node%d"%junction.id,"SIGLIGHT":":".join(ids),
+		"OFFSETBASESIGID":"","NUMOFPATTERN":1,"PATTERNID":1,"INITCYCLE":cycle,"PHASENUM":plan.steps.size(),
+		"OFFSETTYPE":0,"OFFSET":0,"STARTTIME":"00:00:00"},[center])
+	return true

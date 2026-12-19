@@ -99,7 +99,12 @@ func _export() -> bool:
 	var exporter := preload("res://addons/plateau/plateau_road_export.gd").new()
 	var ok := exporter.save(node,"user://") == ERR_INVALID_PARAMETER
 	node.zone_id = 9
+	var junction := node.model.get_intersections()[0]
+	node.signal_plans[junction.id] = preload("res://addons/plateau/plateau_signals.gd").defaults(junction)
 	ok = ok and exporter.save(node,"user://") == OK
+	ok = ok and exporter.tables.signallight.size() == 3 and exporter.tables.signalstep.size() == 6
+	ok = ok and exporter.tables.signalcontroler[0].properties.INITCYCLE == 99
+	ok = ok and exporter.tables.signalstep[0].properties.GREEN.contains("->")
 	node.free()
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://roadnetwork_track.geojson"))
 	return ok and data.features.size() == 6 and exporter.tables.lane.size() == 6 and exporter.tables.node[0].geometry.coordinates[0] > 139

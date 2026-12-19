@@ -111,6 +111,12 @@ func _run() -> void:
 	panel.choose(target.model.get_intersections()[0].id)
 	panel._paint("all")
 	ok = ok and target.crossings.size() == 3 and history.undo() and target.crossings.is_empty()
+	panel.signal_tools.change("reset")
+	ok = ok and panel.signal_tools.step.item_count == 6
+	panel.signal_tools.duration.value = 42
+	panel.signal_tools.change("update")
+	ok = ok and panel.signal_tools.program.steps[0].seconds == 42
+	ok = ok and history.undo() and history.undo() and target.signal_plans.is_empty()
 	var fork := target.network_data
 	var tool_paths = panel.path_tools
 	for i in tool_paths.entries.size():

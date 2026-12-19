@@ -8,6 +8,7 @@ const Operations = preload("plateau_road_operations.gd")
 
 const Profile = preload("plateau_road_profile.gd")
 var extension := preload("plateau_road_extend.gd").new()
+var signal_tools := preload("plateau_signals.gd").new()
 var path_tools := preload("plateau_road_paths.gd").new()
 var start_crossing := CheckBox.new()
 var end_crossing := CheckBox.new()
@@ -208,14 +209,16 @@ func choose(id: int) -> void:
 	var was_disabled := tabs.is_tab_disabled(0)
 	tabs.set_tab_disabled(0, road == null)
 	tabs.set_tab_disabled(1, road == null)
-	if not road and tabs.get_current_tab_control() != path_tools:
-		tabs.current_tab = 2
+	if not road:
+		if tabs.get_current_tab_control() not in [signal_tools,path_tools]:
+			tabs.current_tab = 2
 	elif was_disabled:
 		tabs.current_tab = 0
 	_refresh_walks()
 	_select_road(item as PLATEAURnRoad)
 	_sync_section(road)
 	path_tools.sync(item)
+	signal_tools.sync(item)
 	start_crossing.button_pressed = road != null and layer.crossings.has(Vector2i(id,0))
 	end_crossing.button_pressed = road != null and layer.crossings.has(Vector2i(id,1))
 	ids.visible = item != null
@@ -538,6 +541,8 @@ func _setup_operations() -> void:
 	var markings := HFlowContainer.new()
 	markings.name = "Paint"
 	tabs.add_child(markings)
+	signal_tools.setup(self)
+	tabs.add_child(signal_tools)
 	start_crossing.text = "Start"
 	end_crossing.text = "End"
 	markings.add_child(start_crossing)

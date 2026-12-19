@@ -10,6 +10,11 @@ signal network_changed
 @export_enum("ENU","WUN","ESU","EUN") var coordinate_system := 3
 @export var source_transform := Transform3D.IDENTITY
 var _dirty := PackedInt64Array()
+@export_storage var signal_plans := {}:
+	set(value):
+		signal_plans = value
+		if is_node_ready():
+			network_changed.emit()
 var model: PLATEAURnModel
 var items := {}
 var selected_id := 0
