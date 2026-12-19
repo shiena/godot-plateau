@@ -415,7 +415,7 @@ void PLATEAUInstancedCityModel::_bind_methods() {
 
     ClassDB::bind_method(D_METHOD("set_mesh_granularity", "granularity"), &PLATEAUInstancedCityModel::set_mesh_granularity);
     ClassDB::bind_method(D_METHOD("get_mesh_granularity"), &PLATEAUInstancedCityModel::get_mesh_granularity);
-    ADD_PROPERTY(PropertyInfo(Variant::INT, "mesh_granularity", PROPERTY_HINT_ENUM, "Area,Primary,Atomic"), "set_mesh_granularity", "get_mesh_granularity");
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "mesh_granularity", PROPERTY_HINT_ENUM, "Atomic,Primary,Area"), "set_mesh_granularity", "get_mesh_granularity");
 
     // Computed properties (read-only)
     ClassDB::bind_method(D_METHOD("get_latitude"), &PLATEAUInstancedCityModel::get_latitude);

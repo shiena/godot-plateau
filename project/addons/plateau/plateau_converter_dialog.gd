@@ -55,9 +55,9 @@ const ZONE_ORIGINS := {
 
 # Mesh granularity options
 const GRANULARITY_OPTIONS := {
-	0: "Per City Model Area",
-	1: "Per Primary Feature",
-	2: "Per Atomic Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_ATOMIC: "Per Atomic Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_PRIMARY: "Per Primary Feature",
+	PLATEAUGranularityConverter.CONVERT_GRANULARITY_AREA: "Per City Model Area",
 }
 
 # Coordinate system options (matches PLATEAUMeshExtractOptions)
@@ -590,7 +590,7 @@ static func create_dialog() -> AcceptDialog:
 	var collisions := CheckBox.new()
 	collisions.name = "TileCollisions"
 	collisions.text = "衝突判定を生成"
-	tile_options.add_child(collisions)
+	import_section.add_child(collisions)
 	var compression := CheckBox.new()
 	compression.name = "TileCompression"
 	compression.text = "不透明画像を圧縮（S3TC対応PC向け）"
@@ -654,6 +654,15 @@ static func create_dialog() -> AcceptDialog:
 	import_btn.name = "ImportButton"
 	import_btn.text = "Import to Project"
 	import_section.add_child(import_btn)
+
+	var attach := Button.new()
+	attach.name = "AttachButton"
+	attach.text = "開いているシーンに追加"
+	attach.visible = source_radio_gml.button_pressed
+	source_radio_gml.toggled.connect(attach.set_visible)
+	tiled.toggled.connect(attach.set_disabled)
+	attach.pressed.connect(func(): _on_import_confirmed(dialog, true))
+	import_section.add_child(attach)
 
 	# Connect LOD switch checkbox
 	lod_switch_check.toggled.connect(func(pressed):
@@ -1414,7 +1423,7 @@ static func _export_finished(dialog: AcceptDialog, success: bool, progress_label
 		progress_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 
 
-static func _on_import_confirmed(dialog: AcceptDialog) -> void:
+static func _on_import_confirmed(dialog: AcceptDialog, attach := false) -> void:
 	var source_radio_dataset: CheckBox = dialog.find_child("SourceRadioDataset", true, false)
 	var input_path: LineEdit = dialog.find_child("InputPath", true, false)
 	var zone_dropdown: OptionButton = dialog.find_child("ZoneDropdown", true, false)
@@ -1441,7 +1450,7 @@ static func _on_import_confirmed(dialog: AcceptDialog) -> void:
 		progress_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 		return
 
-	if import_path.text.is_empty():
+	if not attach and import_path.text.is_empty():
 		progress_section.visible = true
 		progress_bar.value = 0
 		progress_label.text = "Error: No import folder specified"
@@ -1523,7 +1532,7 @@ static func _on_import_confirmed(dialog: AcceptDialog) -> void:
 		zone_id, coordinate_system, transform_type, granularity, lod_min, lod_max,
 		highest_lod_only, export_textures, texture_packing, texture_resolution,
 		import_path.text, lod_auto_switch, lod2_distance, lod1_distance,
-		progress_bar, progress_label
+		progress_bar, progress_label, attach
 	)
 
 
@@ -1548,7 +1557,8 @@ static func _do_import(
 	lod2_distance: float,
 	lod1_distance: float,
 	progress_bar: ProgressBar,
-	progress_label: Label
+	progress_label: Label,
+	attach := false
 ) -> void:
 
 	var start_time := Time.get_ticks_msec()
@@ -1586,7 +1596,18 @@ static func _do_import(
 	# Create output directories
 	var scene_name = input_path.get_file().get_basename() if not is_dataset else "plateau_import"
 	var output_base = import_folder.path_join(scene_name)
-	if dialog.find_child("TileOutput", true, false).button_pressed:
+	var options := PLATEAUMeshExtractOptions.new()
+	options.coordinate_zone_id = zone_id
+	options.coordinate_system = coordinate_system
+	options.mesh_granularity = granularity
+	options.min_lod = lod_min
+	options.max_lod = lod_max
+	options.highest_lod_only = highest_lod_only
+	options.export_appearance = export_textures
+	options.enable_texture_packing = texture_packing
+	options.texture_packing_resolution = texture_resolution
+	var collision: CheckBox = dialog.find_child("TileCollisions", true, false)
+	if not attach and dialog.find_child("TileOutput", true, false).button_pressed:
 		var writer := preload("plateau_tile_writer.gd").new()
 		writer.local_origin = transform_type == 0
 		writer.levels = lod_auto_switch
@@ -1598,23 +1619,13 @@ static func _do_import(
 		writer.progress.connect(func(done, count, source_path):
 			progress_label.text = "Processing %s (%d/%d)" % [source_path.get_file(), done + 1, count]
 			progress_bar.value = 5.0 + 95.0 * done / count)
-		var settings := PLATEAUMeshExtractOptions.new()
-		settings.coordinate_zone_id = zone_id
-		settings.coordinate_system = coordinate_system
-		settings.mesh_granularity = granularity
-		settings.min_lod = lod_min
-		settings.max_lod = lod_max
-		settings.highest_lod_only = highest_lod_only
-		settings.export_appearance = export_textures
-		settings.enable_texture_packing = texture_packing
-		settings.texture_packing_resolution = texture_resolution
 		var entry := String(output_base).path_join(scene_name + "_tiles.tscn")
 		var stop: Button = dialog.find_child("StopTileImport", true, false)
 		var cancel := func(): writer.cancelled = true
 		stop.show()
 		stop.pressed.connect(cancel)
 		dialog.tree_exiting.connect(cancel)
-		var status := await writer.convert(PackedStringArray(gml_paths), entry, settings, dialog.get_tree())
+		var status := await writer.convert(PackedStringArray(gml_paths), entry, options, dialog.get_tree())
 		if not is_instance_valid(dialog):
 			return
 		stop.pressed.disconnect(cancel)
@@ -1643,37 +1654,43 @@ static func _do_import(
 	root.lod1_distance = lod1_distance
 	root.lod_disable_in_editor = true
 
-	var options := PLATEAUMeshExtractOptions.new()
-	options.coordinate_zone_id = zone_id
-	options.coordinate_system = coordinate_system
-	options.mesh_granularity = granularity
-	options.min_lod = lod_min
-	options.max_lod = lod_max
-	options.highest_lod_only = highest_lod_only
-	options.export_appearance = export_textures
-	options.enable_texture_packing = texture_packing
-	options.texture_packing_resolution = texture_resolution
 	var entry_path := String(output_base).path_join(scene_name + ".tscn")
-	var status := _save_import(root, gml_paths, options, transform_type == 0, entry_path, progress_bar, progress_label)
-	root.free()
+	var status := _build_import(root, gml_paths, options, transform_type == 0,
+			"" if attach else entry_path, progress_bar, progress_label, collision != null and collision.button_pressed)
+	if status == OK and attach:
+		var editor := Engine.get_singleton("EditorInterface")
+		var target: Node = editor.get_edited_scene_root() if editor else null
+		if target:
+			target.add_child(root, true)
+			root.owner = target
+			preload("plateau_portable.gd")._set_owner_recursive(root, target)
+			editor.mark_scene_as_unsaved()
+		else:
+			status = ERR_UNCONFIGURED
+			push_warning("Open a scene before importing.")
+	if not root.get_parent():
+		root.free()
 	if status == OK:
 		progress_bar.value = 100
-		print("[PLATEAU Converter] Saved ", entry_path, " in ", Time.get_ticks_msec() - start_time, " ms")
+		print("[PLATEAU Converter] Imported in ", Time.get_ticks_msec() - start_time, " ms")
 	else:
 		push_warning("[PLATEAU Converter] Import failed: " + error_string(status))
 	_import_finished(dialog, status == OK, progress_label)
 
 
 ## Publish only after the complete hierarchy and all external resources reopen.
-static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
+static func _build_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 		options: PLATEAUMeshExtractOptions, local: bool, entry: String,
-		bar: ProgressBar, label: Label) -> Error:
-	var folder := entry.get_base_dir().path_join("meshes_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
-	if DirAccess.dir_exists_absolute(folder):
-		return ERR_ALREADY_EXISTS
-	var err := DirAccess.make_dir_recursive_absolute(folder)
-	if err != OK:
-		return err
+		bar: ProgressBar, label: Label, collision: bool) -> Error:
+	var err := OK
+	var folder := ""
+	if not entry.is_empty():
+		folder = entry.get_base_dir().path_join("meshes_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+		if DirAccess.dir_exists_absolute(folder):
+			return ERR_ALREADY_EXISTS
+		err = DirAccess.make_dir_recursive_absolute(folder)
+		if err != OK:
+			return err
 	var geo := root.get_geo_reference()
 	var count := 0
 	for i in paths.size():
@@ -1693,6 +1710,7 @@ static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 			return ERR_FILE_MISSING_DEPENDENCIES
 		var importer := PLATEAUImporter.new()
 		importer.show_only_max_lod = false
+		importer.generate_collision = collision
 		var branch := importer.import_to_portable_scene(data, path.get_file().get_basename(), geo, options, path)
 		importer.free()
 		if not branch:
@@ -1702,6 +1720,9 @@ static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 		if meshes.is_empty():
 			return ERR_INVALID_DATA
 		for mi in meshes:
+			if entry.is_empty():
+				count += 1
+				continue
 			var mesh_path := folder.path_join("%d.res" % count)
 			err = ResourceSaver.save(mi.mesh, mesh_path)
 			if err != OK:
@@ -1715,6 +1736,8 @@ static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 		return ERR_INVALID_DATA
 	label.text = "Verifying scene..."
 	root.apply_lod_settings()
+	if entry.is_empty():
+		return OK
 	var pending := folder.path_join("entry.tscn")
 	var portable := preload("plateau_portable.gd")
 	err = portable.save_scene(root, pending)

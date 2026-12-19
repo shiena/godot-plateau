@@ -85,7 +85,7 @@ Windowsの公式版Godot 4.8（`6b1d9928d`）をヘッドレスで実行しま�
   - **完了条件**　隣接する2棟を含むメッシュで、再読み込みと区画の入れ替え後も各棟のGML IDと属性が一致します。共通原点、座標系、縮尺、ワールド座標が維持されます。衝突判定を有効にした場合はレイのヒット位置から正しい地物を取得できます。
 
 - **CITY-08　エディターとポータブル出力で分割を維持する**（CITY-04・05・07の後）
-  - [直接インポート](../project/addons/plateau/plateau_import_dialog.gd)、[ポータブル保存](../project/addons/plateau/plateau_portable.gd)、[保存サンプル](../project/samples/importer_sample.gd)の`_set_owner_recursive()`が区画の境界を越えないようにします。[Godotの保存対象](https://docs.godotengine.org/en/4.5/classes/class_packedscene.html)にプレビュー用ノードを含めません。既存の単一保存で超過が見込まれる場合は、保存前に分割出力へ案内します。
+  - [直接インポート](../project/addons/plateau/plateau_converter_dialog.gd)、[ポータブル保存](../project/addons/plateau/plateau_portable.gd)、[保存サンプル](../project/samples/importer_sample.gd)の`_set_owner_recursive()`が区画の境界を越えないようにします。[Godotの保存対象](https://docs.godotengine.org/en/4.5/classes/class_packedscene.html)にプレビュー用ノードを含めません。既存の単一保存で超過が見込まれる場合は、保存前に分割出力へ案内します。
   - ポータブル出力では標準ノードとGDScriptだけで区画を読み込めるようにします。GDExtensionを使う場合と同じカタログを読み、常駐量を制御します。
   - **完了条件**　エディターで詳細を表示したまま入口を再保存しても、入口のノード数は増えません。拡張を含まない別プロジェクトでも区画を切り替えられます。従来の小規模な`.scn`と`.tscn`は同じ手順で保存・復元できます。
 

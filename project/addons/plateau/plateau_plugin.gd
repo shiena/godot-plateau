@@ -5,11 +5,9 @@ extends EditorPlugin
 ## Provides GUI for importing CityGML data from PLATEAU into Godot.
 
 const PLUGIN_NAME := "PLATEAU SDK"
-const IMPORT_DIALOG_SCRIPT := preload("res://addons/plateau/plateau_import_dialog.gd")
 const CONVERTER_DIALOG_SCRIPT := preload("res://addons/plateau/plateau_converter_dialog.gd")
 
 var dock_panel: Control
-var import_dialog: AcceptDialog
 var converter_dialog: AcceptDialog
 var file_dialog: FileDialog
 
@@ -46,9 +44,6 @@ func _exit_tree() -> void:
 
 	if file_dialog:
 		file_dialog.queue_free()
-
-	if import_dialog:
-		import_dialog.queue_free()
 
 	if converter_dialog:
 		converter_dialog.queue_free()
@@ -160,10 +155,10 @@ func _create_dock_panel() -> Control:
 	var sep2 = HSeparator.new()
 	vbox.add_child(sep2)
 
-	# Add GeoReference button
+	# Edit GeoReference button
 	var georef_btn = Button.new()
-	georef_btn.text = "Add GeoReference"
-	georef_btn.pressed.connect(_on_add_georef_pressed)
+	georef_btn.text = "Edit GeoReference"
+	georef_btn.pressed.connect(_on_edit_georef_pressed)
 	vbox.add_child(georef_btn)
 
 	return panel
@@ -172,34 +167,23 @@ func _on_import_pressed() -> void:
 	file_dialog.popup_centered(Vector2i(800, 600))
 
 func _on_file_selected(path: String) -> void:
-	# Open import dialog
-	_show_import_dialog(path)
+	_on_converter_menu_pressed()
+	converter_dialog.find_child("SourceRadioGml", true, false).button_pressed = true
+	converter_dialog.find_child("InputFileDialog", true, false).file_selected.emit(path)
 
-func _show_import_dialog(gml_path: String) -> void:
-	if import_dialog:
-		import_dialog.queue_free()
-
-	import_dialog = IMPORT_DIALOG_SCRIPT.create_dialog(gml_path, get_editor_interface())
-	add_child(import_dialog)
-	import_dialog.popup_centered(Vector2i(500, 600))
-
-func _on_add_georef_pressed() -> void:
-	var editor_interface = get_editor_interface()
-	var edited_scene_root = editor_interface.get_edited_scene_root()
-
-	if edited_scene_root == null:
-		push_error("[PLATEAU] No scene is currently open")
+func _on_edit_georef_pressed() -> void:
+	var scene := EditorInterface.get_edited_scene_root()
+	if not scene:
+		push_warning("Open an imported city scene first.")
 		return
-
-	# Create GeoReference node
-	var geo_ref = PLATEAUGeoReference.new()
-	geo_ref.name = "PLATEAUGeoReference"
-	geo_ref.coordinate_zone_id = 9  # Default: Tokyo area
-
-	edited_scene_root.add_child(geo_ref)
-	geo_ref.owner = edited_scene_root
-
-	print("[PLATEAU] Added GeoReference node (Zone: 9)")
+	var selected := EditorInterface.get_selection().get_selected_nodes()
+	var node: Node = selected[0] if not selected.is_empty() else scene
+	while node and not node is PLATEAUInstancedCityModel:
+		node = node.get_parent()
+	if not node:
+		push_warning("Select an imported city or one of its children.")
+		return
+	EditorInterface.edit_node(node)
 
 func _on_converter_menu_pressed() -> void:
 	if converter_dialog:
