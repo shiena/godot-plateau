@@ -48,6 +48,7 @@ func _move(target: Vector3) -> void:
 	city.update_position(target)
 	var previous := started
 	var longest := 0
+	var first_visible := -1
 	var deadline := Time.get_ticks_msec()+120000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -66,6 +67,11 @@ func _move(target: Vector3) -> void:
 					"before_draw_us":draw-clock.finished,"draw_us":end-draw,"tail_us":now-end}
 		previous = now
 		var usage: Dictionary = city.usage()
+		if reference.is_empty() and first_visible < 0 and post_draw >= started:
+			for tile in city.get_children():
+				if tile.is_visible_in_tree():
+					first_visible = post_draw - started
+					break
 		peak_tiles = maxi(usage.tiles, peak_tiles)
 		peak_nodes = maxi(usage.nodes, peak_nodes)
 		video = maxi(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED))
@@ -74,6 +80,11 @@ func _move(target: Vector3) -> void:
 			if not city.has_method("is_streaming") or not city.is_streaming():
 				break
 	var duration := Time.get_ticks_usec()-started
+	if reference.is_empty():
+		# The post-draw signal requires an active renderer.
+		if DisplayServer.get_name() != "headless":
+			ok = ok and first_visible >= 0
+		print("first_visible_ms=",first_visible/1000.0," overview_ready_ms=",duration/1000.0)
 	if not reference.is_empty():
 		total_move_usec += duration
 	print("target=",target," settle_ms=",duration/1000.0," longest_us=",longest)
@@ -107,6 +118,11 @@ func _run() -> void:
 			quit(1)
 			return
 		print("threaded_loading=",city.threaded_loading)
+	for arg in args:
+		if arg.begins_with("--reads=") and "parallel_reads" in city:
+			city.parallel_reads = clampi(arg.trim_prefix("--reads=").to_int(), 1, 8)
+	if "parallel_reads" in city:
+		print("parallel_reads=",city.parallel_reads)
 	city.auto_update = false
 	city.max_tiles = 72
 	city.max_nodes = 22000
@@ -128,13 +144,14 @@ func _run() -> void:
 	print("overview_ms_including_ID_check=", Time.get_ticks_msec()-started, " usage=",city.usage())
 	max_frame_usec = 0
 	var base: Dictionary = city.usage()
-	for i in (maxi(1,int(args[1])) if args.size() > 1 else 10):
+	for i in (maxi(1,int(args[1])) if args.size() > 1 and args[1].is_valid_int() else 10):
+		var lap_start := total_move_usec
 		for point in [station, station + Vector3.RIGHT*1300, station + Vector3(-1100,0,900), station, overview]:
 			await _move(point)
 			if not ok:
 				break
 		ok = ok and city.usage() == base
-		print("lap=", i+1, " usage=", city.usage(), " static=",OS.get_static_memory_usage(),
+		print("lap=", i+1, " move_ms=", (total_move_usec-lap_start)/1000.0, " usage=", city.usage(), " static=",OS.get_static_memory_usage(),
 			" resources=",Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)," cached_tiles=",features.size()," ok=",ok)
 		if not ok:
 			break
