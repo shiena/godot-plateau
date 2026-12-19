@@ -11,6 +11,7 @@ var _instances := {}
 var _crossings := {}
 
 func _init() -> void:
+	sidewalk.cull_mode = BaseMaterial3D.CULL_DISABLED
 	sidewalk.albedo_color = Color(0.5, 0.54, 0.57)
 	pavement.albedo_color = Color(0.23,0.24,0.25)
 	paint.albedo_color = Color(0.95,0.94,0.9)
@@ -152,6 +153,22 @@ static func _quad(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d
 	_triangle(out,a,b,c)
 	_triangle(out,b,d,c)
 
+static func _raised(out: PackedVector3Array, inside: PLATEAURnWay, outside: PLATEAURnWay, height: float) -> void:
+	var up := Vector3.UP * height
+	var stations := _stations(inside, outside)
+	for i in stations.size() - 1:
+		var a := inside.get_lerp_point(stations[i])
+		var b := outside.get_lerp_point(stations[i])
+		var c := inside.get_lerp_point(stations[i+1])
+		var e := outside.get_lerp_point(stations[i+1])
+		_quad(out, a+up, b+up, c+up, e+up)
+		for pair in [[a,c], [e,b], [b,a] if i == 0 else [], [c,e] if i == stations.size()-2 else []]:
+			if pair.is_empty():
+				continue
+			var x: Vector3 = pair[0]
+			var y: Vector3 = pair[1]
+			out.append_array(PackedVector3Array([x,y,x+up,y,y+up,x+up]))
+
 func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: PackedVector3Array) -> void:
 	var mesh := ArrayMesh.new()
 	var footpath := PackedVector3Array()
@@ -160,12 +177,10 @@ func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: P
 		var outside: PLATEAURnWay = walk.get_outside_way()
 		if not inside or not outside:
 			continue
-		var stations := _stations(inside, outside)
-		for i in stations.size() - 1:
-			var a: float = stations[i]
-			var b: float = stations[i + 1]
-			_quad(footpath, inside.get_lerp_point(a), outside.get_lerp_point(a),
-					inside.get_lerp_point(b), outside.get_lerp_point(b))
+		_raised(footpath, inside, outside, 0.15)
+	if item is PLATEAURnRoad and item.get_median_lane():
+		var median: PLATEAURnLane = item.get_median_lane()
+		_raised(footpath, median.get_left_way(), median.get_right_way(), 0.2)
 	var surfaces := [geometry, markings, footpath]
 	var materials := [pavement, paint, sidewalk]
 	for part in surfaces.size():
@@ -178,6 +193,11 @@ func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: P
 		var normals := PackedVector3Array()
 		normals.resize(points.size())
 		normals.fill(Vector3.UP)
+		if part == 2:
+			for i in range(0, points.size(), 3):
+				var normal := (points[i+2]-points[i]).cross(points[i+1]-points[i]).normalized()
+				for j in 3:
+					normals[i+j] = normal
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		mesh.surface_set_material(mesh.get_surface_count()-1,materials[part])

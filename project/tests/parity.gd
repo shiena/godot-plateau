@@ -60,4 +60,12 @@ func _profiles() -> bool:
 	Profile.infer(road, {"a": {"kind": "歩道", "area": 8.0, "point": Vector3(-5,0,2)},
 		"b": {"kind": "中央帯", "area": 5.0}})
 	var copy := PLATEAURnModel.deserialize(model.serialize()).get_roads()[0]
+	var view := Layer.new()
+	view.regenerate(model)
+	var high := view.get_surface(road.id).mesh.get_aabb().end.y
+	view.free()
+	if high < 0.19 or not Profile.configure(road, 0, 1, 0, 0, 0):
+		return false
+	if road.get_main_lane_count() != 1 or road.get_median_lane() or road.get_sidewalks().size() or not road.get_main_lanes()[0].get_is_reversed():
+		return false
 	return copy.get_main_lane_count() == 2 and copy.get_sidewalks().size() == 1 and is_equal_approx(copy.get_median_lane().calc_width(), 0.5)

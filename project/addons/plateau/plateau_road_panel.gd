@@ -6,6 +6,9 @@ const Source = preload("plateau_road_source.gd")
 const Geometry = preload("plateau_road_geometry.gd")
 const Operations = preload("plateau_road_operations.gd")
 
+const Profile = preload("plateau_road_profile.gd")
+var section := HFlowContainer.new()
+var section_values := []
 var plugin: EditorPlugin
 var layer: Layer
 var zone := SpinBox.new()
@@ -206,6 +209,7 @@ func choose(id: int) -> void:
 		tabs.current_tab = 0
 	_refresh_walks()
 	_select_road(item as PLATEAURnRoad)
+	_sync_section(road)
 	ids.visible = item != null
 	ids.text = ", ".join(item.get_gml_ids()) if item else ""
 	ids.tooltip_text = ids.text
@@ -486,6 +490,35 @@ func _setup_operations() -> void:
 	_measure(batch, target_width, 3.0)
 	_button(batch, "SplitWidth", "Split by width", _operate.bind("Split by width"))
 	_button(batch, "MergeRoads", "Merge roads", _operate.bind("Merge roads"))
+	section.name = "Section"
+	tabs.add_child(section)
+	for title in ["Forward", "Reverse", "Median", "Left walk", "Right walk"]:
+		var field := SpinBox.new()
+		field.prefix = title
+		field.min_value = 0
+		field.max_value = 64
+		if section_values.size() >= 2:
+			field.step = 0.1
+			field.suffix = "m"
+			field.tooltip_text = "Set width to zero to remove"
+		section_values.append(field)
+		section.add_child(field)
+	_button(section, "ApplySection", "Replace section", _operate.bind("Replace section"))
+
+func _sync_section(road: PLATEAURnRoad) -> void:
+	tabs.set_tab_disabled(section.get_index(), road == null)
+	if not road:
+		return
+	var values := [0, 0, 0.0, 0.0, 0.0]
+	for lane in road.get_main_lanes():
+		values[int(lane.get_is_reversed())] += 1
+	if road.get_median_lane():
+		values[2] = road.get_median_lane().calc_width()
+	for walk in road.get_sidewalks():
+		values[3 if walk.get_lane_type() == PLATEAURnSideWalk.SIDEWALK_LEFT_LANE else 4] = walk.get_start_edge_way().calc_length()
+	for i in values.size():
+		section_values[i].value = values[i]
+
 
 func _refresh_walks() -> void:
 	var index := walk_segment.selected
@@ -516,6 +549,10 @@ func _operate(action: String) -> void:
 	var message := ""
 	var changed := 0
 	match action:
+		"Replace section":
+			var values := section_values.map(func(field): return field.value)
+			if not Profile.configure(road, int(values[0]), int(values[1]), values[2], values[3], values[4]) or not Geometry._valid(road):
+				message = "Check widths and lane counts. A median requires both directions."
 		"Split by width":
 			changed = model.split_lanes_by_width(target_width.value)
 			if not changed:
