@@ -26,6 +26,45 @@ func _tile(city: Node, id: String, retained: Dictionary) -> WeakRef:
 	city._reserved_nodes += 2
 	return weakref(marker)
 
+func _replan() -> bool:
+	var city := Runtime.new()
+	city.auto_update = false
+	root.add_child(city)
+	city.set_process(false)
+	city.threaded_loading = true
+	city.unload_budget = 128
+	var block := Node3D.new()
+	block.name = "large"
+	for i in 150:
+		block.add_child(Node3D.new())
+	city.add_child(block)
+	block.set_meta("plateau_cost",151)
+	city._loaded["large"] = block
+	city._reserved_nodes = 151
+	var next := Node3D.new()
+	next.name = "next"
+	var packed := PackedScene.new()
+	packed.pack(next)
+	next.free()
+	city._ready_tiles["next"] = packed
+	city._wanted["next"] = {"address":"next", "nodes":1}
+	city.step()
+	var ok := block.is_queued_for_deletion() and not city._loaded.has("next")
+	ok = ok and city.usage().nodes == 151 and city._ready_tiles.has("next")
+	# Change direction after scheduling deletion but before the next integration.
+	var stale: WeakRef = weakref(packed)
+	packed = null
+	city._wanted.clear()
+	for i in 60:
+		await process_frame
+		city.step()
+		if not city.is_streaming():
+			break
+	ok = ok and not city.is_streaming() and not stale.get_ref() and city.usage().nodes == 0
+	ok = ok and city.get_child_count() == 0 and city.usage().failed == 0
+	city.free()
+	return ok
+
 func _run() -> void:
 	var city := Runtime.new()
 	city.auto_update = false
@@ -37,8 +76,9 @@ func _run() -> void:
 	for i in 6:
 		refs.append(_tile(city,"block%d"%i,retained))
 	city.unload_budget = 2
+	var ok: bool = city.is_streaming()
 	city.step()
-	var ok: bool = city.is_streaming() and city.usage().retiring == 6 and city.usage().nodes == 12
+	ok = ok and city.is_streaming() and city.usage().retiring == 6 and city.usage().nodes == 12
 	for i in 120:
 		await process_frame
 		if not city.is_streaming():
@@ -53,5 +93,6 @@ func _run() -> void:
 	await process_frame
 	city.free()
 	ok = ok and retained.attributes.name == "Building A"
+	ok = await _replan() and ok
 	print("tile release ok=",ok)
 	quit(0 if ok else 1)

@@ -16,14 +16,12 @@ extends Node3D
 @export var preview_in_editor := false
 @export var threaded_loading := true
 @export_range(1,8) var parallel_reads := 2
-@export_range(100,50000) var unload_budget := 2000
+@export_range(100,50000) var unload_budget := 512
 var _retries := 0
 var _pending := {}
 var _ready_tiles := {}
 var _disposal: Thread
 var _discard := []
-
-
 
 @export var near_distance := 500.0:
 	set(value):
@@ -68,10 +66,8 @@ func finish_reads() -> void:
 	_discard.clear()
 
 func _process(_delta: float) -> void:
-	_collect()
-	_pump_disposal()
-	_poll()
 	if Engine.is_editor_hint() and not preview_in_editor:
+		_service_workers()
 		if not _loaded.is_empty():
 			clear_tiles()
 		return
@@ -212,10 +208,10 @@ func _pump_disposal() -> void:
 	else:
 		_drop_references(batch)
 
-func _retire(all := false) -> void:
+func _retire(all := false) -> int:
 	# At most one batch may wait behind the running worker during travel.
 	if not all and not _discard.is_empty():
-		return
+		return 0
 	var cost := 0
 	for entry in _retiring.values():
 		var instance: Node = entry[0].get_ref()
@@ -227,6 +223,7 @@ func _retire(all := false) -> void:
 			_hold_metadata(instance, entry[2])
 		instance.queue_free()
 		cost += int(entry[1])
+	return cost
 
 func _collect() -> void:
 	for key in _retiring.keys():
@@ -236,8 +233,13 @@ func _collect() -> void:
 				_discard.append(_retiring[key][2])
 			_retiring.erase(key)
 
-func clear_tiles() -> void:
+func _discard_ready() -> void:
+	if threaded_loading:
+		_discard.append_array(_ready_tiles.values())
 	_ready_tiles.clear()
+
+func clear_tiles() -> void:
+	_discard_ready()
 	_failed.clear()
 	_failed_groups.clear()
 	_last_position = Vector3.INF
@@ -254,7 +256,7 @@ func usage() -> Dictionary:
 func is_streaming() -> bool:
 	return (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
 		or not _discard.is_empty() or _disposal != null or (_dirty and _last_position.is_finite())
-		or not _loaded.has_all(_wanted.keys()))
+		or _loaded.size() != _wanted.size() or not _loaded.has_all(_wanted.keys()))
 
 func diagnostics() -> Dictionary:
 	var result := usage()
@@ -281,11 +283,17 @@ func _poll() -> void:
 		_pending.erase(key)
 		if _wanted.has(key) and tile_path(_wanted[key]) == task.path:
 			_ready_tiles[key] = packed
+		elif packed:
+			_discard.append(packed)
 	for key in _ready_tiles.keys():
 		if not _wanted.has(key):
+			_discard.append(_ready_tiles[key])
 			_ready_tiles.erase(key)
 
 func _request() -> void:
+	# Stop speculative reads while cancelled scenes await disposal.
+	if not _discard.is_empty():
+		return
 	for key in _wanted:
 		if _pending.size()+_ready_tiles.size() >= parallel_reads:
 			break
@@ -298,20 +306,29 @@ func _request() -> void:
 		else:
 			_ready_tiles[key] = null
 
+func _service_workers() -> void:
+	_collect()
+	_poll()
+	_pump_disposal()
+
 ## Only instantiate on the main thread. Retiring nodes keep their reservation.
 func step() -> void:
-	_collect()
+	_service_workers()
 	if _dirty and _last_position.is_finite():
 		_plan(_last_position)
 	for key in _loaded.keys():
 		if not _wanted.has(key):
 			_release(key)
-	_retire()
+	var retiring := _retire()
 	_refresh_visibility()
 	if threaded_loading:
 		_request()
 	else:
 		_ready_tiles.clear()
+	# A packed tile is indivisible. Avoid stacking large subtree deletion
+	# and instantiation in one frame, even when a reader finishes early.
+	if retiring >= 128:
+		return
 	for key in _wanted:
 		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):
 			continue
