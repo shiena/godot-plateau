@@ -25,6 +25,13 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="convert_intersection_to_road">
+			<return type="PLATEAURnRoad" />
+			<param index="0" name="intersection" type="PLATEAURnIntersection" />
+			<description>
+				Restore a converted road or bridge two compatible arms with straight lane sides. Return null without editing the graph when a branch, an invalid connection, or incompatible lane layouts prevent conversion.
+			</description>
+		</method>
 		<method name="convert_road_to_intersection">
 			<return type="PLATEAURnIntersection" />
 			<param index="0" name="road" type="PLATEAURnRoad" />

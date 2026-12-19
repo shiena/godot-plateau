@@ -61,7 +61,7 @@ SDK-11～13の道路モデルを使います。各タスクでGDScriptからAPI�
 - [x] RN-04　`try_merge_neighbor` で端を共有する歩道を結合します。離れた歩道は変更しません。
 - [x] RN-05　`merge_road_groups` で連続する道路を統合します。元の地物ID、歩道、接続先を保持します。
 - [x] RN-06　`convert_road_to_intersection` で道路を交差点に変換します。隣接道路の接続と進路を更新します。
-- [ ] RN-07　`convert_intersection_to_road` で2方向の交差点を道路に変換します。分岐を失う変換は拒否します。
+- [x] RN-07　`convert_intersection_to_road` で2方向の交差点を道路に変換します。分岐を失う変換は拒否します。
 
 ## 計測の補足と適用範囲
 

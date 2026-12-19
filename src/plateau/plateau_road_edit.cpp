@@ -322,6 +322,66 @@ bool complete(const Road &road) {
     return true;
 }
 
+// Check that every arm has exactly one edge for each of its lane ends.
+bool check_arm(const Road &arm, const Junction &junction, bool &at_end) {
+    if (!complete(arm) || !connected_end(arm, junction, at_end)) return false;
+    std::set<PLATEAURnLineString *> ends;
+    auto lanes = arm->get_main_lanes();
+    for (int i = 0; i <= lanes.size(); ++i) {
+        Lane lane = i == lanes.size() ? arm->get_median_lane() : Lane(lanes[i]);
+        if (lane.is_valid()) ends.insert(road_border(lane, at_end)->get_line_string().ptr());
+    }
+    auto edges = junction->get_borders();
+    for (int i = 0; i < edges.size(); ++i) {
+        Edge edge = edges[i];
+        if (edge->get_road() != arm) continue;
+        if (!valid_line(edge->get_border()) || !ends.erase(edge->get_border()->get_line_string().ptr())) return false;
+    }
+    return ends.empty();
+}
+
+Way straight_side(const Vector3 &start, const Vector3 &end) {
+    PackedVector3Array points;
+    points.append(start);
+    points.append(end);
+    return make_way(points);
+}
+
+// Both sections are viewed along the axis of the new road.
+Road bridge_arms(const Section &a, const Section &b) {
+    const int count = a.road->get_main_lane_count();
+    if (count != b.road->get_main_lane_count() || a.road->get_median_lane().is_valid() ||
+            b.road->get_median_lane().is_valid()) return {};
+    Road road;
+    road.instantiate();
+    Way shared;
+    for (int i = 0; i < count; ++i) {
+        auto first = a.lane(i), second = b.lane(i);
+        const bool reverse_a = a.flipped != first->get_is_reversed();
+        const bool reverse_b = b.flipped != second->get_is_reversed();
+        if (count > 1 && reverse_a != reverse_b) return {};
+        auto start = road_border(first, !a.flipped), end = road_border(second, b.flipped);
+        if (reverse_a) start = start->reversed_way();
+        if (reverse_b) end = end->reversed_way();
+        const Vector3 l0 = end_point(start, false), r0 = end_point(start, true);
+        const Vector3 l1 = end_point(end, false), r1 = end_point(end, true);
+        if (coincident(l0, l1) || coincident(r0, r1) || (r0 - l0).dot(r1 - l1) <= 0) return {};
+        if (shared.is_valid() && (!coincident(end_point(shared, false), l0) ||
+                !coincident(end_point(shared, true), l1))) return {};
+        Lane lane;
+        lane.instantiate();
+        lane->set_left_way(shared.is_valid() ? shared : straight_side(l0, l1));
+        shared = straight_side(r0, r1);
+        lane->set_right_way(shared);
+        lane->set_prev_border(start);
+        lane->set_next_border(end);
+        lane->set_attributes(first->get_attributes() & second->get_attributes());
+        if (reverse_a && count > 1) lane->reverse();
+        road->add_main_lane(lane);
+    }
+    return road;
+}
+
 bool plan_split(const Group &group, float width, std::vector<Lanes> &plan) {
     const int count = group.front().road->get_main_lane_count();
     if (count < 1 || count > MAX_LANES) return false;
@@ -575,6 +635,59 @@ Ref<PLATEAURnIntersection> PLATEAURnModel::convert_road_to_intersection(const Ro
     intersections_.append(junction);
     if (build_tracks) junction->build_tracks();
     return junction;
+}
+
+Ref<PLATEAURnRoad> PLATEAURnModel::convert_intersection_to_road(const Junction &junction) {
+    if (junction.is_null() || !intersections_.has(junction)) return {};
+    std::vector<Road> arms;
+    for (int i = 0; i < roads_.size(); ++i) {
+        Road arm = roads_[i];
+        if (arm.is_valid() && (arm->get_next() == junction || arm->get_prev() == junction)) arms.push_back(arm);
+    }
+    if (arms.size() > 2) return {};
+    const auto edges = junction->get_borders();
+    for (int i = 0; i < edges.size(); ++i) {
+        Edge edge = edges[i];
+        if (std::find(arms.begin(), arms.end(), edge->get_road()) == arms.end()) return {};
+    }
+
+    Road road = junction->source_road_;
+    Road prev, next;
+    if (road.is_valid()) {
+        if (!complete(road)) return {};
+        prev = road->get_prev();
+        next = road->get_next();
+        if (arms.size() != size_t(prev.is_valid()) + size_t(next.is_valid())) return {};
+        for (const auto &arm : arms) {
+            if ((arm != prev && arm != next) || arm->get_main_lane_count() != road->get_main_lane_count()) return {};
+        }
+    } else {
+        if (arms.size() != 2) return {};
+        prev = arms[0];
+        next = arms[1];
+        if (prev->get_prev() == junction && next->get_next() == junction) std::swap(prev, next);
+    }
+
+    bool prev_end = false, next_end = false;
+    if (prev.is_valid() && !check_arm(prev, junction, prev_end)) return {};
+    if (next.is_valid() && !check_arm(next, junction, next_end)) return {};
+    if (road.is_null()) {
+        road = bridge_arms({prev, !prev_end}, {next, next_end});
+        if (road.is_null()) return {};
+    }
+
+    road->set_id(junction->get_id());
+    road->set_gml_ids(junction->get_gml_ids());
+    road->set_prev(prev);
+    road->set_next(next);
+    if (prev.is_valid()) connect_arm(prev, prev_end, road);
+    if (next.is_valid()) connect_arm(next, next_end, road);
+    junction->source_road_.unref();
+    junction->get_tracks().clear();
+    junction->get_edges().clear();
+    remove_intersection(junction);
+    roads_.append(road);
+    return road;
 }
 
 } // namespace godot

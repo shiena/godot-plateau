@@ -552,6 +552,8 @@ public:
     PLATEAURnModel();
     ~PLATEAURnModel();
 
+    Ref<PLATEAURnRoad> convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection);
+
     Ref<PLATEAURnIntersection> convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks = true);
 
     int merge_road_groups();

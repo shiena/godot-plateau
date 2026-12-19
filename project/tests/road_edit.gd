@@ -11,6 +11,7 @@ func _init() -> void:
 	ok = merge_walks() and ok
 	ok = merge_groups() and ok
 	ok = make_junction() and ok
+	ok = restore_junction() and ok
 	print("road edit ok=", ok)
 	quit(0 if ok else 1)
 
@@ -199,3 +200,43 @@ func make_junction() -> bool:
 	ok = ok and bare.get_tracks().is_empty()
 	bare.build_tracks()
 	return ok and bare.get_tracks().size() == 2 and saved.serialize() == model.serialize()
+
+func restore_junction() -> bool:
+	var model := chain()
+	var ok := model.split_lanes_by_width(2.0) == 3
+	var mid := model.get_roads()[1]
+	mid.add_sidewalk(walk(10, 20))
+	var lane := mid.get_main_lanes()[1]
+	lane.set_attributes(PLATEAURnLane.LANE_ATTR_RIGHT_TURN)
+	var edge := lane.get_left_way()
+	edge.insert_point(1, edge.get_lerp_point(0.5) + Vector3.UP)
+	model.convert_road_to_intersection(mid)
+	var saved := reload_model(model)
+	var junction := saved.get_intersections()[0]
+	var road := saved.convert_intersection_to_road(junction)
+	ok = ok and road != null and road.id == mid.id and saved.get_intersection_count() == 0
+	ok = ok and road.get_prev().get_next() == road and road.get_next().get_prev() == road
+	ok = ok and road.get_main_lanes()[1].get_left_way().get_point(1).y == 1
+	ok = ok and road.get_main_lanes()[1].get_attributes() == lane.get_attributes()
+	ok = ok and road.get_sidewalks().size() == 1 and road.get_gml_ids() == mid.get_gml_ids()
+	ok = ok and saved.convert_intersection_to_road(junction) == null
+	ok = ok and reload_model(saved).serialize() == saved.serialize()
+
+	var fork := Roads.sample(3)
+	var before := fork.serialize()
+	ok = ok and fork.convert_intersection_to_road(fork.get_intersections()[0]) == null
+	ok = ok and fork.serialize() == before
+
+	var raw := chain()
+	var center := raw.convert_road_to_intersection(raw.get_roads()[1])
+	var data := raw.serialize()
+	data.junctions[center.id].erase("source")
+	var imported := PLATEAURnModel.deserialize(data)
+	var link := imported.convert_intersection_to_road(imported.get_intersections()[0])
+	ok = ok and link != null and link.get_merged_side_way(true).calc_length() == 10
+	ok = ok and link.get_main_lanes()[0].get_next_lanes().size() == 1
+
+	var remaining := Roads.sample(2)
+	var cap := remaining.convert_road_to_intersection(remaining.get_roads()[0])
+	var restored := remaining.convert_intersection_to_road(cap)
+	return ok and restored.get_prev() == null and restored.get_next().get_prev() == restored

@@ -1427,6 +1427,7 @@ int64_t PLATEAURnModel::allocate_id() {
 }
 
 void PLATEAURnModel::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("convert_intersection_to_road", "intersection"), &PLATEAURnModel::convert_intersection_to_road);
     ClassDB::bind_method(D_METHOD("convert_road_to_intersection", "road", "build_tracks"), &PLATEAURnModel::convert_road_to_intersection, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
     ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
