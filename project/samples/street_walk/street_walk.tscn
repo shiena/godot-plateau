@@ -17,6 +17,7 @@
 [ext_resource type="Script" path="res://samples/street_walk/avenue.gd" id="11_avenue"]
 [ext_resource type="Script" path="res://addons/plateau/highlight/plateau_highlight.gd" id="16_highlight"]
 [ext_resource type="PackedScene" path="res://samples/street_walk/landmark_panel.tscn" id="17_panel"]
+[ext_resource type="Script" path="res://samples/street_walk/controls.gd" id="18_controls"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
 sky_top_color = Color(0.08, 0.40, 0.78, 1)
@@ -153,3 +154,7 @@ script = ExtResource("16_highlight")
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="LandmarkPanel" parent="HUD" instance=ExtResource("17_panel")]
+
+[node name="Controls" type="PanelContainer" parent="HUD"]
+mouse_filter = 2
+script = ExtResource("18_controls")

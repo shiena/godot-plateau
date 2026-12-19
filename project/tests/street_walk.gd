@@ -261,8 +261,31 @@ func _run_cycle(actor: Node3D) -> bool:
 	print(actor.name, " run sole bounds=", lowest, "/", highest)
 	return absf(lowest) < 0.025 and highest > 0.08 and highest < 0.28
 
+func _controls(city: Node) -> bool:
+	var bar: Control = city.get_node("HUD/Controls")
+	var original := root.size
+	var ok := true
+	for resolution in [Vector2i(640, 360), Vector2i(1280, 720)]:
+		root.size = resolution
+		for frame in 3:
+			await RenderingServer.frame_post_draw
+		var bounds := bar.get_global_rect()
+		var screen := root.get_visible_rect()
+		var labels := bar.find_children("*", "Label", true, false)
+		ok = ok and labels.size() == 14 and screen.encloses(bounds)
+		ok = ok and bounds.position.y >= screen.size.y * 0.82
+		ok = ok and absf(bounds.get_center().x - screen.get_center().x) < 1.0
+		for label in labels:
+			ok = ok and bounds.grow(1).encloses(label.get_global_rect())
+			ok = ok and label.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		print("Control hints ", screen.size, " ", bounds, " ok=", ok)
+	root.size = original
+	await RenderingServer.frame_post_draw
+	return ok
+
 func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
 	_key(city, KEY_R)
+	var controls = city.get_node("HUD/Controls")
 	var start: float = city.distance
 	var space := InputEventKey.new()
 	space.keycode = KEY_SPACE
@@ -275,6 +298,7 @@ func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
 	root.push_input(space)
 	city._process(1.0)
 	var ok: bool = city.dashing and city.moving and gobot.player.current_animation == "Run"
+	ok = ok and controls._speed.text == "歩く" and controls._pause.text == "一時停止"
 	ok = ok and is_equal_approx(city.distance - start, city.DASH_SPEED)
 	ok = await _run_cycle(gobot) and ok
 	ok = await _switch(city, sophia) and ok
@@ -284,6 +308,7 @@ func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
 	var stopped: float = city.distance
 	city._process(1.0)
 	ok = ok and not sophia.running and city.distance == stopped and city.dashing
+	ok = ok and controls._pause.text == "再開"
 	_key(city, KEY_P)
 	city._process(0.2)
 	ok = ok and sophia.running and city.distance > stopped
@@ -291,6 +316,7 @@ func _dash(city: Node, gobot: Node3D, sophia: Node3D) -> bool:
 	var resumed: float = city.distance
 	city._process(1.0)
 	ok = ok and not city.dashing and not sophia.running and is_equal_approx(city.distance - resumed, city.WALK_SPEED)
+	ok = ok and controls._speed.text == "ダッシュ" and controls._pause.text == "一時停止"
 	ok = await _switch(city, gobot) and ok
 	ok = ok and gobot.player.current_animation == "Walk"
 	_key(city, KEY_SPACE)
@@ -331,6 +357,7 @@ func _run() -> void:
 	city.set_process(false)
 	var ok := _metadata(city) and _route(city) and _tour(city)
 	ok = await _panel(city) and ok
+	ok = await _controls(city) and ok
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
 	ok = ok and city.actor == actor and actor.visible and not sophia.visible

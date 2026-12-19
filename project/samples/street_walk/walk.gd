@@ -142,3 +142,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				dashing = false
 				phase = 0.0
 				reset_view()
+			_:
+				return
+		$HUD/Controls.set_actions(dashing, moving)
