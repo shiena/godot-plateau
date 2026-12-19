@@ -381,6 +381,9 @@ static func import_to_city_model(
 
 	# Create importer and import to scene
 	var importer := PLATEAUImporter.new()
+	if parent is PLATEAUImporter:
+		importer.generate_collision = parent.generate_collision
+		importer.show_only_max_lod = parent.show_only_max_lod
 	var city_model_root: PLATEAUInstancedCityModel = importer.import_to_scene(
 		typed_mesh_data,
 		root_name,
@@ -389,6 +392,7 @@ static func import_to_city_model(
 		gml_path
 	)
 
+	importer.free()
 	if city_model_root == null:
 		return {
 			"city_model_root": null,

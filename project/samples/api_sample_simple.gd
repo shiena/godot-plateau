@@ -59,6 +59,7 @@ func _ready() -> void:
 
 	# Setup importer
 	importer = PLATEAUImporter.new()
+	add_child(importer)
 
 	_log("PLATEAU SDK API Sample ready.")
 	_log("Click 'Import GML' to load a CityGML file.")

@@ -85,6 +85,7 @@ func _add_model(path: String) -> void:
 		path
 	)
 
+	importer.free()
 	if root == null:
 		_log("[color=red]ERROR: Failed to create scene[/color]")
 		return
