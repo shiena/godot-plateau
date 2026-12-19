@@ -10,6 +10,7 @@ func _init() -> void:
 	ok = split_by_width() and ok
 	ok = merge_walks() and ok
 	ok = merge_groups() and ok
+	ok = make_junction() and ok
 	print("road edit ok=", ok)
 	quit(0 if ok else 1)
 
@@ -168,3 +169,33 @@ func merge_groups() -> bool:
 	mismatch.get_roads()[1].get_main_lanes()[0].set_attributes(PLATEAURnLane.LANE_ATTR_STRAIGHT)
 	var before := mismatch.serialize()
 	return ok and mismatch.merge_road_groups() == 0 and before == mismatch.serialize()
+
+func make_junction() -> bool:
+	var model := chain()
+	var roads := model.get_roads()
+	var mid := roads[1]
+	var west := roads[0]
+	var east := roads[2]
+	mid.add_sidewalk(walk(10, 20))
+	var ok := model.split_lanes_by_width(2.0) == 3
+	var node := model.convert_road_to_intersection(mid)
+	ok = ok and node != null and node.id == mid.id and node.gml_id == mid.gml_id
+	ok = ok and mid.get_next() == null and west.get_next() == node and east.get_prev() == node
+	ok = ok and node.get_edges().size() == 6 and node.get_tracks().size() == 2
+	ok = ok and west.get_main_lanes()[0].get_next_lanes() == [east.get_main_lanes()[0]]
+	ok = ok and model.convert_road_to_intersection(mid) == null
+	ok = ok and model.convert_road_to_intersection(west) == null
+	var saved := reload_model(model)
+	ok = ok and saved.get_road_count() == 2 and saved.get_intersection_count() == 1
+	var restored := saved.get_intersections()[0]
+	ok = ok and restored.get_edges().size() == 6 and restored.get_sidewalks().size() == 1
+	ok = ok and restored.is_inside_2d(Vector3.RIGHT * 15) and not restored.is_inside_2d(Vector3.ZERO)
+	var viewer := Display.new()
+	viewer.regenerate(saved)
+	ok = ok and viewer.get_surface(restored.id).mesh.get_aabb().size.x == 10
+	viewer.free()
+	var deferred := chain()
+	var bare := deferred.convert_road_to_intersection(deferred.get_roads()[1], false)
+	ok = ok and bare.get_tracks().is_empty()
+	bare.build_tracks()
+	return ok and bare.get_tracks().size() == 2 and saved.serialize() == model.serialize()

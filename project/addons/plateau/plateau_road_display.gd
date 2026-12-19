@@ -97,6 +97,13 @@ func _update_junction(junction: PLATEAURnIntersection) -> void:
 	for edge in junction.get_edges():
 		var road := edge.get_road()
 		if not road:
+			var border := edge.get_border()
+			if border:
+				for i in border.get_point_count():
+					var p := border.get_point(i)
+					var key := Vector2(p.x, p.z)
+					heights[key] = p.y
+					outline.append(key)
 			continue
 		for lane in edge.get_connected_lanes():
 			var t := 1.0 if (road.get_next() == junction) != lane.get_is_reversed() else 0.0

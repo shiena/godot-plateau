@@ -25,6 +25,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="convert_road_to_intersection">
+			<return type="PLATEAURnIntersection" />
+			<param index="0" name="road" type="PLATEAURnRoad" />
+			<param index="1" name="build_tracks" type="bool" default="true" />
+			<description>
+				Replace a road in this model with a junction of the same ID. Keep lane geometry and sidewalks for restoration. Return null for invalid links, loops, or adjacent junctions.
+			</description>
+		</method>
 		<method name="merge_road_groups">
 			<return type="int" />
 			<description>

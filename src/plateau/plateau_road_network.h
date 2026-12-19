@@ -482,6 +482,8 @@ public:
     PLATEAURnIntersection();
     ~PLATEAURnIntersection();
 
+    TypedArray<PLATEAURnSideWalk> get_sidewalks() const;
+
     bool is_intersection() const override { return true; }
 
     // Edges
@@ -515,6 +517,9 @@ protected:
     static void _bind_methods();
 
 private:
+    friend class PLATEAURnModel;
+    // Detached geometry for lossless conversion, with weak links to the arms.
+    Ref<PLATEAURnRoad> source_road_;
     TypedArray<PLATEAURnIntersectionEdge> edges_;
     TypedArray<PLATEAURnTrack> tracks_;
 };
@@ -546,6 +551,8 @@ class PLATEAURnModel : public RefCounted {
 public:
     PLATEAURnModel();
     ~PLATEAURnModel();
+
+    Ref<PLATEAURnIntersection> convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks = true);
 
     int merge_road_groups();
 

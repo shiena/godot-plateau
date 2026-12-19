@@ -299,6 +299,29 @@ bool merge_group(const Group &group) {
     return true;
 }
 
+bool connected_end(const Road &arm, const NodeRef &center, bool &next) {
+    if (arm.is_null()) return false;
+    next = arm->get_next() == center;
+    return (arm->get_prev() == center) != next;
+}
+
+void connect_arm(const Road &arm, bool next, const NodeRef &center) {
+    if (next) arm->set_next(center);
+    else arm->set_prev(center);
+}
+
+bool complete(const Road &road) {
+    if (road.is_null() || road->get_main_lane_count() == 0) return false;
+    auto lanes = road->get_main_lanes();
+    for (int i = 0; i <= lanes.size(); ++i) {
+        Lane lane = i == lanes.size() ? road->get_median_lane() : Lane(lanes[i]);
+        if (i == lanes.size() && lane.is_null()) break;
+        if (lane.is_null() || !valid_line(lane->get_left_way()) || !valid_line(lane->get_right_way()) ||
+                !valid_line(lane->get_prev_border()) || !valid_line(lane->get_next_border())) return false;
+    }
+    return true;
+}
+
 bool plan_split(const Group &group, float width, std::vector<Lanes> &plan) {
     const int count = group.front().road->get_main_lane_count();
     if (count < 1 || count > MAX_LANES) return false;
@@ -475,6 +498,12 @@ int PLATEAURnModel::merge_road_groups() {
     int removed = 0;
     for (const auto &group : road_groups(roads_)) {
         if (!merge_group(group)) continue;
+        Junction junction = group.back().neighbor(true);
+        if (junction.is_valid() && junction->source_road_.is_valid()) {
+            auto source = junction->source_road_;
+            if (source->get_prev() == group.back().road) source->set_prev(group.front().road);
+            if (source->get_next() == group.back().road) source->set_next(group.front().road);
+        }
         for (size_t i = 1; i < group.size(); ++i) {
             auto road = group[i].road;
             road->set_prev({});
@@ -484,6 +513,68 @@ int PLATEAURnModel::merge_road_groups() {
         }
     }
     return removed;
+}
+
+Ref<PLATEAURnIntersection> PLATEAURnModel::convert_road_to_intersection(const Road &road, bool build_tracks) {
+    if (!roads_.has(road) || !complete(road)) return {};
+    if (road->get_prev().is_valid() && road->get_prev() == road->get_next()) return {};
+    Junction junction;
+    junction.instantiate();
+    junction->set_id(road->get_id());
+    junction->set_gml_ids(road->get_gml_ids());
+
+    bool arm_ends[2] = {};
+    for (bool next : {false, true}) {
+        NodeRef neighbor = next ? road->get_next() : road->get_prev();
+        Road arm = neighbor;
+        if (neighbor.is_valid() && (arm == road || !roads_.has(arm) || !complete(arm) ||
+                !connected_end(arm, road, arm_ends[next]))) return {};
+        // A terminal cap is part of the outline but cannot carry traffic.
+        auto side = arm.is_valid() ? arm : road;
+        auto lanes = side->get_main_lanes();
+        for (int i = 0; i <= lanes.size(); ++i) {
+            Lane lane = i == lanes.size() ? side->get_median_lane() : Lane(lanes[i]);
+            if (lane.is_valid()) add_edge_to(junction, arm, road_border(lane, arm.is_valid() ? arm_ends[next] : next));
+        }
+    }
+    add_edge_to(junction, {}, road->get_merged_side_way(true));
+    add_edge_to(junction, {}, road->get_merged_side_way(false)->reversed_way());
+
+    // Preserve geometry separately from the active road list and its connections.
+    auto &source = junction->source_road_;
+    source.instantiate();
+    source->set_id(road->get_id());
+    source->set_gml_ids(road->get_gml_ids());
+    source->set_prev(road->get_prev());
+    source->set_next(road->get_next());
+    auto lanes = road->get_main_lanes();
+    for (int i = 0; i <= lanes.size(); ++i) {
+        Lane lane = i == lanes.size() ? road->get_median_lane() : Lane(lanes[i]);
+        if (lane.is_null()) continue;
+        Lane copy;
+        copy.instantiate();
+        copy->set_left_way(lane->get_left_way());
+        copy->set_right_way(lane->get_right_way());
+        copy->set_prev_border(lane->get_prev_border());
+        copy->set_next_border(lane->get_next_border());
+        copy->set_is_reversed(lane->get_is_reversed());
+        copy->set_attributes(lane->get_attributes());
+        if (i == lanes.size()) source->set_median_lane(copy);
+        else source->add_main_lane(copy);
+    }
+    auto walks = road->get_sidewalks();
+    for (int i = 0; i < walks.size(); ++i) source->add_sidewalk(walks[i]);
+
+    for (bool next : {false, true}) {
+        Road arm = next ? road->get_next() : road->get_prev();
+        if (arm.is_valid()) connect_arm(arm, arm_ends[next], junction);
+    }
+    road->set_prev({});
+    road->set_next({});
+    remove_road(road);
+    intersections_.append(junction);
+    if (build_tracks) junction->build_tracks();
+    return junction;
 }
 
 } // namespace godot

@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_sidewalks" qualifiers="const">
+			<return type="PLATEAURnSideWalk[]" />
+			<description>
+				Return sidewalks carried over from the converted road.
+			</description>
+		</method>
 		<method name="add_edge">
 			<return type="void" />
 			<param index="0" name="edge" type="PLATEAURnIntersectionEdge" />

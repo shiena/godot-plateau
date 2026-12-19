@@ -69,9 +69,7 @@ Dictionary PLATEAURnModel::serialize() const {
     Dictionary result, roads, junctions;
     result["factory_version"] = factory_version_;
     result["schema"] = 1;
-    for (int i = 0; i < roads_.size(); ++i) {
-        Ref<PLATEAURnRoad> road = roads_[i];
-        if (road.is_null()) continue;
+    auto write_road = [&](const Ref<PLATEAURnRoad> &road) {
         Dictionary data;
         data["gml_id"] = road->get_gml_id();
         data["gml_ids"] = road->get_gml_ids();
@@ -94,7 +92,11 @@ Dictionary PLATEAURnModel::serialize() const {
             rows.append(row);
         }
         data["lanes"] = rows;
-        roads[road->get_id()] = data;
+        return data;
+    };
+    for (int i = 0; i < roads_.size(); ++i) {
+        Ref<PLATEAURnRoad> road = roads_[i];
+        if (road.is_valid()) roads[road->get_id()] = write_road(road);
     }
     for (int i = 0; i < intersections_.size(); ++i) {
         Ref<PLATEAURnIntersection> junction = intersections_[i];
@@ -102,6 +104,7 @@ Dictionary PLATEAURnModel::serialize() const {
         Dictionary data;
         data["gml_id"] = junction->get_gml_id();
         data["gml_ids"] = junction->get_gml_ids();
+        if (junction->source_road_.is_valid()) data["source"] = write_road(junction->source_road_);
         Array rows;
         auto edges = junction->get_edges();
         for (int j = 0; j < edges.size(); ++j) {
@@ -203,6 +206,28 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
         nodes[id] = road;
         model->next_id_ = MAX(model->next_id_, id+1);
     });
+    auto read_road = [&](const Ref<PLATEAURnRoad> &road, const Dictionary &data) {
+        restore_ids(road, data);
+        road->set_prev(nodes.get(number(data.get("prev",0)), {}));
+        road->set_next(nodes.get(number(data.get("next",0)), {}));
+        add_walks(road, list(data.get("sidewalks", {})));
+        Array lanes = list(data.get("lanes", {}));
+        for (int i = 0; i < lanes.size(); ++i) {
+            Dictionary row = dict(lanes[i]);
+            auto left = way(row,"left"), right = way(row,"right");
+            if (left.is_null() || right.is_null()) continue;
+            Ref<PLATEAURnLane> lane;
+            lane.instantiate();
+            lane->set_left_way(left);
+            lane->set_right_way(right);
+            lane->set_prev_border(way(row,"start"));
+            lane->set_next_border(way(row,"end"));
+            lane->set_is_reversed(row.get("reversed",false));
+            lane->set_attributes(number(row.get("attributes",0)));
+            if (row.get("median",false)) road->set_median_lane(lane);
+            else road->add_main_lane(lane);
+        }
+    };
     each(junctions, [&](int64_t id, Variant value) {
         if (nodes.has(id) || value.get_type() != Variant::DICTIONARY) return;
         Dictionary data = value;
@@ -210,6 +235,12 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
         junction.instantiate();
         junction->set_id(id);
         restore_ids(junction, data);
+        auto source = dict(data.get("source", {}));
+        if (!source.is_empty()) {
+            junction->source_road_.instantiate();
+            junction->source_road_->set_id(id);
+            read_road(junction->source_road_, source);
+        }
         model->intersections_.append(junction);
         nodes[id] = junction;
         model->next_id_ = MAX(model->next_id_, id+1);
@@ -218,7 +249,7 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
             Dictionary row = dict(edges[i]);
             Ref<PLATEAURnRoad> road = nodes.get(number(row.get("road",0)), {});
             auto border = way(row, "border");
-            if (road.is_null() || border.is_null()) continue;
+            if ((road.is_null() && number(row.get("road", 0)) != 0) || border.is_null()) continue;
             Ref<PLATEAURnIntersectionEdge> edge;
             edge.instantiate();
             edge->set_road(road);
@@ -250,26 +281,7 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
         Ref<PLATEAURnRoad> road = nodes.get(id, {});
         if (road.is_null()) return;
         Dictionary data = dict(value);
-        restore_ids(road, data);
-        road->set_prev(nodes.get(number(data.get("prev",0)), {}));
-        road->set_next(nodes.get(number(data.get("next",0)), {}));
-        add_walks(road, list(data.get("sidewalks", {})));
-        Array lanes = list(data.get("lanes", {}));
-        for (int i = 0; i < lanes.size(); ++i) {
-            Dictionary row = dict(lanes[i]);
-            auto left = way(row,"left"), right = way(row,"right");
-            if (left.is_null() || right.is_null()) continue;
-            Ref<PLATEAURnLane> lane;
-            lane.instantiate();
-            lane->set_left_way(left);
-            lane->set_right_way(right);
-            lane->set_prev_border(way(row,"start"));
-            lane->set_next_border(way(row,"end"));
-            lane->set_is_reversed(row.get("reversed",false));
-            lane->set_attributes(number(row.get("attributes",0)));
-            if (row.get("median",false)) road->set_median_lane(lane);
-            else road->add_main_lane(lane);
-        }
+        read_road(road, data);
     });
     return model;
 }

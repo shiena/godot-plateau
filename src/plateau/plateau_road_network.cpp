@@ -1225,7 +1225,12 @@ Vector3 PLATEAURnIntersection::get_center() const {
     return count > 0 ? sum / count : Vector3();
 }
 
+TypedArray<PLATEAURnSideWalk> PLATEAURnIntersection::get_sidewalks() const {
+    return source_road_.is_valid() ? source_road_->get_sidewalks() : TypedArray<PLATEAURnSideWalk>();
+}
+
 void PLATEAURnIntersection::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_sidewalks"), &PLATEAURnIntersection::get_sidewalks);
     ClassDB::bind_method(D_METHOD("add_edge", "edge"), &PLATEAURnIntersection::add_edge);
     ClassDB::bind_method(D_METHOD("remove_edge", "edge"), &PLATEAURnIntersection::remove_edge);
     ClassDB::bind_method(D_METHOD("get_edges"), &PLATEAURnIntersection::get_edges);
@@ -1422,6 +1427,7 @@ int64_t PLATEAURnModel::allocate_id() {
 }
 
 void PLATEAURnModel::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("convert_road_to_intersection", "road", "build_tracks"), &PLATEAURnModel::convert_road_to_intersection, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
     ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("add_road", "road"), &PLATEAURnModel::add_road);
