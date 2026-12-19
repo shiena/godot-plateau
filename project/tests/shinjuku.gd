@@ -121,8 +121,10 @@ func _run() -> void:
 	for arg in args:
 		if arg.begins_with("--reads=") and "parallel_reads" in city:
 			city.parallel_reads = clampi(arg.trim_prefix("--reads=").to_int(), 1, 8)
+		if arg.begins_with("--overview-reads=") and "overview_reads" in city:
+			city.overview_reads = clampi(arg.trim_prefix("--overview-reads=").to_int(), 1, 8)
 	if "parallel_reads" in city:
-		print("parallel_reads=",city.parallel_reads)
+		print("parallel_reads=",city.parallel_reads, " overview_reads=",city.get("overview_reads"))
 	city.auto_update = false
 	city.max_tiles = 72
 	city.max_nodes = 22000

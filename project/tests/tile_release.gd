@@ -65,6 +65,37 @@ func _replan() -> bool:
 	city.free()
 	return ok
 
+func _read_limits() -> bool:
+	var city := Runtime.new()
+	city.parallel_reads = 2
+	city.overview_reads = 4
+	city.catalog = {"levels": true}
+	# Missing files reserve a slot without touching a renderer in the headless test.
+	for i in 8:
+		var key := "missing_tile_%d" % i
+		city._wanted[key] = {"address":key, "zoom_level":9 if i < 4 else 11}
+	city._request()
+	var ok := city._ready_tiles.size() == 4 and not city._ready_tiles.has("missing_tile_4")
+	for i in 3:
+		var key := "missing_tile_%d" % i
+		city._ready_tiles.erase(key)
+		city._wanted.erase(key)
+	city._request()
+	ok = ok and city._ready_tiles.size() == 2 and city._ready_tiles.has("missing_tile_4")
+	city._wanted.erase("missing_tile_3")
+	city._ready_tiles.clear()
+	city._wanted["missing_tile_4"].nodes = 1906
+	city._wanted["missing_tile_5"].nodes = 1110
+	city._wanted["missing_tile_6"].nodes = 3
+	city._wanted["missing_tile_7"].nodes = 3
+	city._request()
+	ok = ok and city._ready_tiles.keys() == ["missing_tile_4", "missing_tile_6"]
+	city._ready_tiles.clear()
+	city._request(150)
+	ok = ok and city._ready_tiles.keys() == ["missing_tile_6", "missing_tile_7"]
+	city.free()
+	return ok
+
 func _run() -> void:
 	var city := Runtime.new()
 	city.auto_update = false
@@ -94,5 +125,6 @@ func _run() -> void:
 	city.free()
 	ok = ok and retained.attributes.name == "Building A"
 	ok = await _replan() and ok
+	ok = ok and _read_limits()
 	print("tile release ok=",ok)
 	quit(0 if ok else 1)

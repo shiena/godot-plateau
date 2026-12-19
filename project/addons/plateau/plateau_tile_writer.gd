@@ -70,12 +70,9 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 		err = _combine_overviews()
 		if err != OK:
 			return err
-	var json := FileAccess.open(_folder.path_join("catalog.json"), FileAccess.WRITE)
-	if not json:
-		return FileAccess.get_open_error()
-	if not json.store_string(JSON.stringify(_catalog, "\t", true, true)):
-		return ERR_FILE_CANT_WRITE
-	json.close()
+	err = save_catalog(_catalog, _folder)
+	if err != OK:
+		return err
 	if cancelled:
 		return ERR_SKIP
 	var root := Node3D.new()
@@ -101,6 +98,34 @@ func convert(paths: PackedStringArray, entry: String, options: PLATEAUMeshExtrac
 	root.free()
 	return err
 
+## Plan the first reads once at conversion time. Leave the detail slots intact.
+static func save_catalog(catalog: Dictionary, folder: String) -> Error:
+	var tiles: Array = catalog.tiles
+	var slots := []
+	var order := []
+	for i in tiles.size():
+		if int(tiles[i].zoom_level) != 9:
+			continue
+		var file := FileAccess.open(folder.path_join(str(tiles[i].address) + ".scn"), FileAccess.READ)
+		if not file:
+			return FileAccess.get_open_error()
+		slots.append(i)
+		order.append([file.get_length(), tiles[i]])
+		file.close()
+	if order.size() > 1:
+		# Start one small tile for first paint, then keep long reads off the tail.
+		order.sort_custom(func(a, b): return a[0] > b[0])
+		order.push_front(order.pop_back())
+		for i in slots.size():
+			tiles[slots[i]] = order[i][1]
+	var file := FileAccess.open(folder.path_join("catalog.json"), FileAccess.WRITE)
+	if not file:
+		return FileAccess.get_open_error()
+	if not file.store_string(JSON.stringify(catalog, "\t", true, true)):
+		return ERR_FILE_CANT_WRITE
+	file.close()
+	return OK
+
 ## Update only the embedded player. The editor decides when to save the entry.
 static func refresh_runtime(root: Node3D) -> Error:
 	if not root or not root.get_meta("plateau_portable", false) or not root.has_method("clear_tiles"):
@@ -122,6 +147,8 @@ static func refresh_runtime(root: Node3D) -> Error:
 		root.call("finish_reads")
 		settings.threaded_loading = root.get("threaded_loading")
 		settings.parallel_reads = root.get("parallel_reads")
+		if "overview_reads" in root:
+			settings.overview_reads = root.get("overview_reads")
 		if root.get("unload_budget") != null:
 			settings.unload_budget = root.get("unload_budget")
 	if DisplayServer.get_name() == "headless":

@@ -58,10 +58,9 @@ static func _write(city: Node3D, destination: String) -> Error:
 		err = Writer._save_verified(block, target)
 		if err != OK:
 			return err
-	var file := FileAccess.open(folder.path_join("catalog.json"), FileAccess.WRITE)
-	if not file or not file.store_string(JSON.stringify(city.catalog, "\t", true, true)):
-		return ERR_FILE_CANT_WRITE
-	file.close()
+	err = Writer.save_catalog(city.catalog, folder)
+	if err != OK:
+		return err
 	city.directory = generation
 	var pending := folder.path_join("entry.tscn")
 	err = Portable.save_scene(city, pending)

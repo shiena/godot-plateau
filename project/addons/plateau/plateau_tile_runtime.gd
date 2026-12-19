@@ -2,6 +2,8 @@
 extends Node3D
 
 ## This script is embedded in the entry scene. Keep it independent of the SDK.
+const LARGE_TILE_NODES := 128
+
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
 @export_range(1, 10000) var max_tiles := 128:
@@ -16,6 +18,7 @@ extends Node3D
 @export var preview_in_editor := false
 @export var threaded_loading := true
 @export_range(1,8) var parallel_reads := 2
+@export_range(1,8) var overview_reads := 4
 @export_range(100,50000) var unload_budget := 512
 var _retries := 0
 var _pending := {}
@@ -297,15 +300,32 @@ func _poll() -> void:
 			_discard.append(_ready_tiles[key])
 			_ready_tiles.erase(key)
 
-func _request() -> void:
+func _request(retiring := 0) -> void:
 	# Stop speculative reads while cancelled scenes await disposal.
-	if not _discard.is_empty():
+	if not _discard.is_empty() or _loaded.size() == _wanted.size():
 		return
+	var levels: bool = catalog.get("levels", false)
+	# Prepare only one node-heavy scene at a time. Other slots can still
+	# serve merged tiles, including while a large subtree is being removed.
+	var large_busy := retiring >= LARGE_TILE_NODES
+	if levels:
+		for key in _pending.keys() + _ready_tiles.keys():
+			if int(_wanted.get(key, {}).get("nodes", 0)) >= LARGE_TILE_NODES:
+				large_busy = true
+				break
 	for key in _wanted:
-		if _pending.size()+_ready_tiles.size() >= parallel_reads:
-			break
 		if _loaded.has(key) or _failed.has(key) or _pending.has(key) or _ready_tiles.has(key) or _retiring.has(key):
 			continue
+		# All base tiles precede details. Count outstanding base reads against
+		# the travel limit before dispatching any detail requests.
+		var overview := levels and int(_wanted[key].zoom_level) == 9
+		var limit := overview_reads if overview else parallel_reads
+		if _pending.size() + _ready_tiles.size() >= limit:
+			break
+		if levels and int(_wanted[key].get("nodes", 0)) >= LARGE_TILE_NODES:
+			if large_busy:
+				continue
+			large_busy = true
 		var path := tile_path(_wanted[key])
 		var worker := Thread.new()
 		if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
@@ -329,12 +349,12 @@ func step() -> void:
 	var retiring := _retire()
 	_refresh_visibility()
 	if threaded_loading:
-		_request()
+		_request(retiring)
 	else:
 		_ready_tiles.clear()
 	# A packed tile is indivisible. Avoid stacking large subtree deletion
 	# and instantiation in one frame, even when a reader finishes early.
-	if retiring >= 128:
+	if retiring >= LARGE_TILE_NODES:
 		return
 	for key in _wanted:
 		if _pending.has(key) or (threaded_loading and not _ready_tiles.has(key)):

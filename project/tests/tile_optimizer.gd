@@ -4,6 +4,21 @@ const Optimizer = preload("res://addons/plateau/plateau_tile_optimizer.gd")
 const Portable = preload("res://addons/plateau/plateau_portable.gd")
 const Writer = preload("res://addons/plateau/plateau_tile_writer.gd")
 
+func _check_order(folder: String) -> bool:
+	var catalog := {"tiles": []}
+	for size in [20, 8, 40, 10, 30]:
+		var address := str(size)
+		var file := FileAccess.open(folder.path_join(address + ".scn"), FileAccess.WRITE)
+		file.store_string("x".repeat(size))
+		file.close()
+		catalog.tiles.append({"zoom_level": 11 if size == 8 else 9, "address": address})
+	if Writer.save_catalog(catalog, folder) != OK:
+		return false
+	var addresses := []
+	for tile in catalog.tiles:
+		addresses.append(tile.address)
+	return addresses == ["10", "8", "40", "30", "20"]
+
 func _init() -> void:
 	var path := "user://optimizer_%d/" % OS.get_process_id()
 	var source := path + "original.tscn"
@@ -26,6 +41,7 @@ func _init() -> void:
 	city.catalog.levels = false
 	city.threaded_loading = true
 	city.parallel_reads = 3
+	city.overview_reads = 5
 	city.max_nodes = 9876
 	ok = ok and Portable.save_scene(city, source) == OK
 	city.free()
@@ -36,7 +52,7 @@ func _init() -> void:
 		quit(1)
 		return
 	var fast = load(output).instantiate()
-	ok = ok and fast.threaded_loading and fast.parallel_reads == 3 and fast.max_nodes == 9876
+	ok = ok and fast.threaded_loading and fast.parallel_reads == 3 and fast.overview_reads == 5 and fast.max_nodes == 9876
 	ok = ok and fast.directory != "old" and fast.catalog.tiles.size() == 1
 	var file := FileAccess.open(fast.tile_path(tile), FileAccess.READ)
 	ok = ok and file.get_buffer(4).get_string_from_ascii() == "RSCC"
@@ -52,5 +68,6 @@ func _init() -> void:
 	var failed := path + "failed.tscn"
 	ok = ok and Optimizer.optimize(source, failed) != OK and not FileAccess.file_exists(failed)
 	ok = ok and Optimizer.optimize(source, output) == ERR_ALREADY_EXISTS
+	ok = ok and _check_order(old)
 	print("optimized tiles ok=", ok)
 	quit(0 if ok else 1)
