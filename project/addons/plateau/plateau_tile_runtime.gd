@@ -16,6 +16,8 @@ extends Node3D
 @export var preview_in_editor := false
 @export var threaded_loading := true
 @export_range(1,8) var parallel_reads := 2
+@export_range(100,50000) var unload_budget := 2000
+var _retries := 0
 var _pending := {}
 var _ready_tiles := {}
 
@@ -53,8 +55,8 @@ func _exit_tree() -> void:
 	finish_reads()
 
 func finish_reads() -> void:
-	for path in _pending.values():
-		ResourceLoader.load_threaded_get(path)
+	for task in _pending.values():
+		task.worker.wait_to_finish()
 	_pending.clear()
 	_ready_tiles.clear()
 
@@ -172,7 +174,17 @@ func _release(key: String) -> void:
 	_display([key], false)
 	_retiring[key] = [weakref(instance), int(instance.get_meta("plateau_cost"))]
 	_loaded.erase(key)
-	instance.queue_free()
+
+func _retire(all := false) -> void:
+	var cost := 0
+	for entry in _retiring.values():
+		var instance: Node = entry[0].get_ref()
+		if not instance or instance.is_queued_for_deletion():
+			continue
+		if not all and cost and cost + entry[1] > unload_budget:
+			break
+		instance.queue_free()
+		cost += int(entry[1])
 
 func _collect() -> void:
 	for key in _retiring.keys():
@@ -188,6 +200,7 @@ func clear_tiles() -> void:
 	_wanted.clear()
 	for key in _loaded.keys():
 		_release(key)
+	_retire(true)
 
 func usage() -> Dictionary:
 	_collect()
@@ -201,17 +214,21 @@ func diagnostics() -> Dictionary:
 	result["wanted"] = _wanted.size()
 	result["resident"] = _loaded.keys()
 	result["errors"] = _failed.keys()
+	result["retries"] = _retries
 	return result
+
+static func _load_scene(path: String) -> PackedScene:
+	return ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 
 func _poll() -> void:
 	for key in _pending.keys():
-		var path: String = _pending[key]
-		var status := ResourceLoader.load_threaded_get_status(path)
-		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var task: Dictionary = _pending[key]
+		var worker: Thread = task.worker
+		if worker.is_alive():
 			continue
+		var packed = worker.wait_to_finish()
 		_pending.erase(key)
-		var packed = ResourceLoader.load_threaded_get(path) if status != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else null
-		if _wanted.has(key) and tile_path(_wanted[key]) == path:
+		if _wanted.has(key) and tile_path(_wanted[key]) == task.path:
 			_ready_tiles[key] = packed
 	for key in _ready_tiles.keys():
 		if not _wanted.has(key):
@@ -224,8 +241,9 @@ func _request() -> void:
 		if _loaded.has(key) or _failed.has(key) or _pending.has(key) or _ready_tiles.has(key) or _retiring.has(key):
 			continue
 		var path := tile_path(_wanted[key])
-		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path,"PackedScene",false,ResourceLoader.CACHE_MODE_IGNORE) == OK:
-			_pending[key] = path
+		var worker := Thread.new()
+		if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
+			_pending[key] = {"path":path,"worker":worker}
 		else:
 			_ready_tiles[key] = null
 
@@ -237,6 +255,7 @@ func step() -> void:
 	for key in _loaded.keys():
 		if not _wanted.has(key):
 			_release(key)
+	_retire()
 	_refresh_visibility()
 	if threaded_loading:
 		_request()
@@ -255,6 +274,10 @@ func step() -> void:
 		if threaded_loading:
 			instance = _instantiate(_ready_tiles[key])
 			_ready_tiles.erase(key)
+			# A threaded read can fail transiently when revisiting a recently unloaded scene.
+			if not instance and FileAccess.file_exists(tile_path(tile)):
+				_retries += 1
+				instance = instantiate_tile(tile)
 		else:
 			instance = instantiate_tile(tile)
 		if not instance:

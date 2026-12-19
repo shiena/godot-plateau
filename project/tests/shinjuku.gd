@@ -29,7 +29,8 @@ func _move(target: Vector3) -> void:
 	camera.position = target
 	city.update_position(target)
 	var previous := Time.get_ticks_usec()
-	for frame in 160:
+	var deadline := Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		max_frame_usec = maxi(max_frame_usec, now - previous)
@@ -59,6 +60,13 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[0]
 	city = load(path).instantiate()
+	if "--current-runtime" in args:
+		var writer := preload("res://addons/plateau/plateau_tile_writer.gd")
+		if writer.refresh_runtime(city) != OK:
+			city.free()
+			quit(1)
+			return
+		print("threaded_loading=",city.threaded_loading)
 	city.auto_update = false
 	city.max_tiles = 72
 	city.max_nodes = 22000
@@ -82,11 +90,16 @@ func _run() -> void:
 			if not ok:
 				break
 		ok = ok and city.usage() == base
-		print("lap=", i+1, " usage=", city.usage(), " static=",OS.get_static_memory_usage()," ok=",ok)
+		print("lap=", i+1, " usage=", city.usage(), " static=",OS.get_static_memory_usage(),
+			" resources=",Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)," cached_tiles=",features.size()," ok=",ok)
 		if not ok:
 			break
 	print("peak_tiles=",peak_tiles," peak_nodes=",peak_nodes," static_peak=",OS.get_static_memory_peak_usage(),
 		" video_peak=",video, " longest_frame_us=",max_frame_usec, " ok=",ok)
+	if city.has_method("diagnostics"):
+		print("read_retries=", city.diagnostics().retries)
 	city.free()
 	camera.free()
+	await process_frame
+	await process_frame
 	quit(0 if ok else 1)

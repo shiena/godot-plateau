@@ -122,6 +122,8 @@ static func refresh_runtime(root: Node3D) -> Error:
 		root.call("finish_reads")
 		settings.threaded_loading = root.get("threaded_loading")
 		settings.parallel_reads = root.get("parallel_reads")
+		if root.get("unload_budget") != null:
+			settings.unload_budget = root.get("unload_budget")
 	if DisplayServer.get_name() == "headless":
 		settings.threaded_loading = false
 	root.set_script(script)
