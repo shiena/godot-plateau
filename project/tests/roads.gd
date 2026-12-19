@@ -49,17 +49,26 @@ func _init() -> void:
 		features.append_array(model.extract_meshes(options))
 	var real := PLATEAURnModel.create_from_mesh_data(features)
 	var connected := 0
+	var ids := {}
 	for road in real.get_roads():
 		if road.get_prev() or road.get_next():
 			connected += 1
 		ok = ok and not road.gml_id.is_empty()
+		ids[road.gml_id] = true
 	ok = ok and connected > 0
 	var split := real.split_lanes_by_width(3.0)
 	var edited := PLATEAURnModel.deserialize(bytes_to_var(var_to_bytes(real.serialize())))
 	ok = ok and split > 0 and edited.get_road_count() == real.get_road_count()
+	var absorbed := edited.merge_road_groups()
+	edited = PLATEAURnModel.deserialize(bytes_to_var(var_to_bytes(edited.serialize())))
+	var retained := {}
+	for road in edited.get_roads():
+		for id in road.get_gml_ids():
+			retained[id] = true
+	ok = ok and retained == ids and absorbed > 0 and edited.get_road_count() + absorbed == real.get_road_count()
 	for junction_node in edited.get_intersections():
 		for edge in junction_node.get_borders():
 			ok = ok and edge.get_connected_lanes().size() == 1
-	print("roads split=", split)
+	print("roads split=", split, " absorbed=", absorbed, " retained=", retained.size(), "/", ids.size())
 	print("roads=",real.get_road_count()," connected=",connected," junctions=",real.get_intersection_count()," ok=",ok)
 	quit(0 if ok else 1)
