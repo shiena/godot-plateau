@@ -335,6 +335,8 @@ public:
     PLATEAURnSideWalk();
     ~PLATEAURnSideWalk();
 
+    bool try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other);
+
     void set_outside_way(const Ref<PLATEAURnWay> &way);
     Ref<PLATEAURnWay> get_outside_way() const;
 

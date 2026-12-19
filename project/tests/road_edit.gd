@@ -8,6 +8,7 @@ func _init() -> void:
 	ok = align_borders() and ok
 	ok = split_lane() and ok
 	ok = split_by_width() and ok
+	ok = merge_walks() and ok
 	print("road edit ok=", ok)
 	quit(0 if ok else 1)
 
@@ -88,3 +89,41 @@ func split_by_width() -> bool:
 	ok = ok and node.get_tracks().is_empty() and node.get_edges().size() == 12
 	node.build_tracks()
 	return ok and node.get_tracks().size() == 24
+
+static func way(a: Vector3, b: Vector3) -> PLATEAURnWay:
+	return PLATEAURnWay.create(PLATEAURnLineString.create(PackedVector3Array([a, b])))
+
+static func walk(a: float, b: float) -> PLATEAURnSideWalk:
+	var result := PLATEAURnSideWalk.new()
+	var start := Vector3.RIGHT * a
+	var end := Vector3.RIGHT * b
+	result.set_inside_way(way(start, end))
+	result.set_outside_way(way(end + Vector3.BACK, start + Vector3.BACK))
+	result.set_start_edge_way(way(start, start + Vector3.BACK))
+	result.set_end_edge_way(way(end, end + Vector3.BACK))
+	return result
+
+func merge_walks() -> bool:
+	var ok := true
+	for reverse_first in [false, true]:
+		for reverse_second in [false, true]:
+			var first := walk(0, 1)
+			var second := walk(1, 2)
+			if reverse_first:
+				first.reverse()
+			if reverse_second:
+				second.reverse()
+			var original := second.get_outside_way()
+			ok = ok and first.try_merge_neighbor(second) and original == second.get_outside_way()
+			ok = ok and first.get_inside_way().get_point_count() == 3 and first.get_outside_way().calc_length() == 2
+			ok = ok and first.get_start_edge_way().get_point(0).x == (2 if reverse_first else 0)
+			var model := PLATEAURnModel.new()
+			model.add_sidewalk(first)
+			var saved := reload_model(model).get_sidewalks()[0]
+			ok = ok and saved.get_outside_way().get_point(1) == Vector3(1, 0, 1)
+	var left := walk(0, 1)
+	var before := left.get_outside_way()
+	var right := walk(1, 2)
+	right.set_outside_way(way(Vector3(1, 2, 1), Vector3(2, 2, 1)))
+	ok = ok and not left.try_merge_neighbor(right) and not left.try_merge_neighbor(walk(2, 3))
+	return ok and not left.try_merge_neighbor(left) and left.get_outside_way() == before

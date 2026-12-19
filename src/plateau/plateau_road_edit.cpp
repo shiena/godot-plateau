@@ -55,6 +55,62 @@ Way slice(const Way &way, float start, float end) {
     return make_way(points);
 }
 
+bool coincident(const Vector3 &a, const Vector3 &b) {
+    return a.distance_squared_to(b) <= 0.001f * 0.001f;
+}
+
+Way join_ways(const Way &a, const Way &b) {
+    PackedVector3Array points;
+    for (int i = 0; i < a->get_point_count(); ++i) points.append(a->get_point(i));
+    for (int i = 1; i < b->get_point_count(); ++i) points.append(b->get_point(i));
+    auto result = make_way(points);
+    result->set_is_reverse_normal(a->get_is_reverse_normal());
+    return result;
+}
+
+bool touches(const Way &edge, const Vector3 &point) {
+    return usable(edge) && (coincident(end_point(edge, false), point) || coincident(end_point(edge, true), point));
+}
+
+struct WalkOutline {
+    Way inside, outside, start, end;
+
+    explicit WalkOutline(const PLATEAURnSideWalk &walk) :
+            inside(walk.get_inside_way()), outside(walk.get_outside_way()),
+            start(walk.get_start_edge_way()), end(walk.get_end_edge_way()) {}
+
+    bool align() {
+        if (!valid_line(inside) || !valid_line(outside)) return false;
+        for (auto *side : {&inside, &outside}) {
+            if (touches(start, end_point(*side, true)) || touches(end, end_point(*side, false))) {
+                *side = (*side)->reversed_way();
+            }
+            if ((start.is_valid() && !touches(start, end_point(*side, false))) ||
+                    (end.is_valid() && !touches(end, end_point(*side, true)))) return false;
+        }
+        return !coincident(end_point(inside, false), end_point(outside, false)) &&
+                !coincident(end_point(inside, true), end_point(outside, true));
+    }
+
+    bool matches(const WalkOutline &other, bool a, bool b) const {
+        return coincident(end_point(inside, a), end_point(other.inside, b)) &&
+                coincident(end_point(outside, a), end_point(other.outside, b));
+    }
+
+    void reverse() {
+        if (inside.is_valid()) inside = inside->reversed_way();
+        if (outside.is_valid()) outside = outside->reversed_way();
+        std::swap(start, end);
+    }
+
+    void apply(PLATEAURnSideWalk &walk) const {
+        walk.set_inside_way(inside);
+        walk.set_outside_way(outside);
+        walk.set_start_edge_way(start);
+        walk.set_end_edge_way(end);
+    }
+};
+
 struct Section {
     Road road;
     bool flipped;
@@ -250,6 +306,40 @@ int PLATEAURnModel::split_lanes_by_width(float width, bool rebuild_tracks) {
         else junction->get_tracks().clear();
     }
     return changed;
+}
+
+void PLATEAURnSideWalk::align() {
+    WalkOutline outline(*this);
+    if (outline.align()) outline.apply(*this);
+}
+
+void PLATEAURnSideWalk::reverse() {
+    WalkOutline outline(*this);
+    outline.reverse();
+    outline.apply(*this);
+}
+
+bool PLATEAURnSideWalk::try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other) {
+    if (other.is_null() || other.ptr() == this) return false;
+    if (lane_type_ != SIDEWALK_UNDEFINED && other->lane_type_ != SIDEWALK_UNDEFINED &&
+            lane_type_ != other->lane_type_) return false;
+    WalkOutline a(*this), b(*other.ptr());
+    if (!a.align() || !b.align()) return false;
+    for (bool tail : {true, false}) {
+        for (bool other_tail : {false, true}) {
+            if (!a.matches(b, tail, other_tail)) continue;
+            if (a.matches(b, !tail, !other_tail)) return false;
+            if (tail == other_tail) b.reverse();
+            if (!tail) std::swap(a, b);
+            inside_way_ = join_ways(a.inside, b.inside);
+            outside_way_ = join_ways(a.outside, b.outside);
+            start_edge_way_ = a.start;
+            end_edge_way_ = b.end;
+            if (lane_type_ == SIDEWALK_UNDEFINED) lane_type_ = other->lane_type_;
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace godot

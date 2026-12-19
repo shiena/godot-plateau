@@ -832,17 +832,8 @@ bool PLATEAURnSideWalk::is_all_way_valid() const {
            start_edge_way_.is_valid() && end_edge_way_.is_valid();
 }
 
-void PLATEAURnSideWalk::align() {
-    // Align way directions to edge ways
-}
-
-void PLATEAURnSideWalk::reverse() {
-    Ref<PLATEAURnWay> temp = start_edge_way_;
-    start_edge_way_ = end_edge_way_;
-    end_edge_way_ = temp;
-}
-
 void PLATEAURnSideWalk::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("try_merge_neighbor", "other"), &PLATEAURnSideWalk::try_merge_neighbor);
     ClassDB::bind_method(D_METHOD("set_outside_way", "way"), &PLATEAURnSideWalk::set_outside_way);
     ClassDB::bind_method(D_METHOD("get_outside_way"), &PLATEAURnSideWalk::get_outside_way);
     ClassDB::bind_method(D_METHOD("set_inside_way", "way"), &PLATEAURnSideWalk::set_inside_way);
