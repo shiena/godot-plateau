@@ -8,9 +8,13 @@ func _check_order(folder: String) -> bool:
 	var catalog := {"tiles": []}
 	for size in [20, 8, 40, 10, 30]:
 		var address := str(size)
-		var file := FileAccess.open(folder.path_join(address + ".scn"), FileAccess.WRITE)
-		file.store_string("x".repeat(size))
-		file.close()
+		# The editor scans this temporary project later in the same test run.
+		var block := Node3D.new()
+		block.set_meta("payload", "x".repeat(size * 256))
+		var err := Portable.save_scene(block, folder.path_join(address + ".scn"))
+		block.free()
+		if err != OK:
+			return false
 		catalog.tiles.append({"zoom_level": 11 if size == 8 else 9, "address": address})
 	if Writer.save_catalog(catalog, folder) != OK:
 		return false

@@ -92,6 +92,6 @@ Windows版Godot 4.8でデバッグ版とリリース版のGDExtensionを使い�
 godot --rendering-method gl_compatibility --resolution 1280x720 --script res://tests/shinjuku.gd -- res://city/shinjuku.tscn 10 --current-runtime
 ```
 
-`--current-runtime` は入口の読み込み処理をメモリ上だけで差し替えます。ファイルには保存しません。既存の設定を引き継ぐので、比較時には `threaded_loading` を有効にし、`parallel_reads` を2、`unload_budget` を512にします。出力の `longest_frame_us` は最長フレーム、`p99_us` は99パーセンタイルです。どちらもマイクロ秒単位です。`movement_ms` は全地点の切り替え時間の合計で、ミリ秒単位です。
+`--current-runtime` は入口の読み込み処理をメモリ上だけで差し替えます。ファイルには保存しません。既存の設定を引き継ぐので、比較時には `threaded_loading` を有効にし、`parallel_reads` を2、`unload_budget` を512にします。後から追加した `overview_reads` は、この試験と並列数をそろえる場合は2にします。[圧縮後の読み込み試験](tile-loading.ja.md)では遠景の並列数を4にしました。出力の `longest_frame_us` は最長フレーム、`p99_us` は99パーセンタイルです。どちらもマイクロ秒単位です。`movement_ms` は全地点の切り替え時間の合計で、ミリ秒単位です。
 
 既存のプロジェクトへの適用方法は[入口シーンの更新手順](tiles.ja.md#既存の区画で読み込み処理を更新する)を参照してください。
