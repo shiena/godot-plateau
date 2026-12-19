@@ -121,7 +121,7 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 		group = _groups[key]
 	var rows := _index(model, options, levels or options.highest_lod_only)
 	if rows.is_empty():
-		return OK
+		return OK if model.has_mesh_index() else ERR_CANT_CREATE
 	var err := _write_level(model, rows, options, source, group, file_index, 11 if levels else 10)
 	if err != OK or not levels:
 		return err
@@ -141,7 +141,11 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 			# Only prefer LOD1 when every feature has an LOD1 representation.
 			var ids := {}
 			for item in rows:
-				ids[item.id] = true
+				if item.has("primary_ids"):
+					for id in item.primary_ids:
+						ids[id] = true
+				else:
+					ids[item.id] = true
 			var low := PLATEAUMeshExtractOptions.new()
 			low.min_lod = 1
 			low.max_lod = 1
@@ -150,7 +154,7 @@ func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOpt
 			var low_ids := {}
 			for item in model.index_meshes(low):
 				low_ids[item.id] = true
-			if ids == low_ids:
+			if not ids.is_empty() and ids == low_ids:
 				level.min_lod = 1
 				level.max_lod = 1
 		var merged := _index(model, level, true)

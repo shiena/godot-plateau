@@ -195,6 +195,7 @@ public:
     Array index_meshes(const Ref<PLATEAUMeshExtractOptions> &options);
     TypedArray<PLATEAUMeshData> convert_mesh_batch(const PackedInt32Array &indices);
     void clear_mesh_index();
+    bool has_mesh_index() const { return indexed_model_ != nullptr; }
 
     void extract_meshes_async(const Ref<PLATEAUMeshExtractOptions> &options);
     bool is_processing() const;

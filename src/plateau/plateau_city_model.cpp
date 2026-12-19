@@ -500,6 +500,19 @@ Array PLATEAUCityModel::index_meshes(const Ref<PLATEAUMeshExtractOptions> &optio
                 row["index"] = records.size();
                 row["lod"] = String::utf8(lod.getName().c_str());
                 row["id"] = String::utf8(node.getName().c_str());
+                if (native.mesh_granularity == plateau::polygonMesh::MeshGranularity::PerCityModelArea && node.getMesh()) {
+                    const auto &objects = node.getMesh()->getCityObjectList();
+                    const auto keys = objects.getAllKeys();
+                    PackedStringArray primary_ids;
+                    for (const auto &key : *keys) {
+                        if (key.atomic_index != -1) continue;
+                        std::string id;
+                        if (objects.tryGetPrimaryGmlID(key.primary_index, id)) {
+                            primary_ids.append(String::utf8(id.c_str()));
+                        }
+                    }
+                    row["primary_ids"] = primary_ids;
+                }
                 row["bounds"] = bounds;
                 row["cost"] = cost;
                 indexed_nodes_.emplace_back(i, j);
@@ -1115,6 +1128,7 @@ void PLATEAUCityModel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_gml_path"), &PLATEAUCityModel::get_gml_path);
     ClassDB::bind_method(D_METHOD("index_meshes", "options"), &PLATEAUCityModel::index_meshes);
     ClassDB::bind_method(D_METHOD("convert_mesh_batch", "indices"), &PLATEAUCityModel::convert_mesh_batch);
+    ClassDB::bind_method(D_METHOD("has_mesh_index"), &PLATEAUCityModel::has_mesh_index);
     ClassDB::bind_method(D_METHOD("clear_mesh_index"), &PLATEAUCityModel::clear_mesh_index);
     ClassDB::bind_method(D_METHOD("extract_meshes", "options"), &PLATEAUCityModel::extract_meshes);
     ClassDB::bind_method(D_METHOD("get_source_center"), &PLATEAUCityModel::get_source_center);
