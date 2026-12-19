@@ -1,6 +1,23 @@
 ## Run with a generated LOD1 entry. Travel through the station district ten times.
 extends SceneTree
 
+# SceneTree.process_frame fires just before node updates. Sample again after
+# the city node and around rendering to include deferred deletion in the trace.
+class UpdateClock extends Node:
+	var finished := 0
+
+	func _process(_delta: float) -> void:
+		finished = Time.get_ticks_usec()
+
+var clock := UpdateClock.new()
+var pre_draw := 0
+var post_draw := 0
+var reference := {}
+var moving_frames := PackedInt64Array()
+var worst := {}
+var total_move_usec := 0
+var over_50ms := 0
+
 var city
 var camera := Camera3D.new()
 var features := {}
@@ -26,22 +43,41 @@ func _ids(block: Node) -> Dictionary:
 	return result
 
 func _move(target: Vector3) -> void:
+	var started := Time.get_ticks_usec()
 	camera.position = target
 	city.update_position(target)
-	var previous := Time.get_ticks_usec()
-	var deadline := Time.get_ticks_msec()+30000
+	var previous := started
+	var longest := 0
+	var deadline := Time.get_ticks_msec()+120000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var now := Time.get_ticks_usec()
-		max_frame_usec = maxi(max_frame_usec, now - previous)
+		var elapsed := now - previous
+		longest = maxi(longest, elapsed)
+		if not reference.is_empty() and clock.finished >= previous:
+			moving_frames.append(elapsed)
+			if elapsed > 50000:
+				over_50ms += 1
+			if elapsed > max_frame_usec:
+				max_frame_usec = elapsed
+				var draw := clampi(pre_draw, clock.finished, now)
+				var end := clampi(post_draw, draw, now)
+				worst = {"target":target, "update_us":clock.finished-previous,
+					"before_draw_us":draw-clock.finished,"draw_us":end-draw,"tail_us":now-end}
 		previous = now
 		var usage: Dictionary = city.usage()
 		peak_tiles = maxi(usage.tiles, peak_tiles)
 		peak_nodes = maxi(usage.nodes, peak_nodes)
 		video = maxi(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED))
 		ok = ok and peak_tiles <= city.max_tiles and peak_nodes <= city.max_nodes and usage.failed == 0
-		if usage.retiring == 0 and usage.tiles == city._wanted.size():
-			break
+		if usage.retiring == 0 and city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys()):
+			if not city.has_method("is_streaming") or not city.is_streaming():
+				break
+	var duration := Time.get_ticks_usec()-started
+	if not reference.is_empty():
+		total_move_usec += duration
+	print("target=",target," settle_ms=",duration/1000.0," longest_us=",longest)
+	# Check ID sets outside the frame timings, including the first appearance of each tile.
 	var ids := {}
 	for block in city.get_children():
 		if block.visible:
@@ -51,7 +87,11 @@ func _move(target: Vector3) -> void:
 			for id in features[key]:
 				ok = ok and not ids.has(id)
 				ids[id] = true
-	ok = ok and ids.size() == 106588 and city.usage().tiles == city._wanted.size()
+	if reference.is_empty():
+		reference = ids
+	ok = ok and ids.size() == 106588 and ids == reference and city.usage().retiring == 0
+	ok = ok and city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys())
+	ok = ok and (not city.has_method("is_streaming") or not city.is_streaming())
 	if not ok:
 		print("at ", target, " count=",ids.size(), " usage=",city.usage())
 
@@ -72,6 +112,10 @@ func _run() -> void:
 	city.max_nodes = 22000
 	root.add_child(city)
 	root.add_child(camera)
+	clock.process_priority = 100
+	root.add_child(clock)
+	RenderingServer.frame_pre_draw.connect(func(): pre_draw = Time.get_ticks_usec())
+	RenderingServer.frame_post_draw.connect(func(): post_draw = Time.get_ticks_usec())
 	camera.far = 20000
 	camera.rotation_degrees.x = -85
 	var geo := PLATEAUGeoReference.new()
@@ -94,11 +138,16 @@ func _run() -> void:
 			" resources=",Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)," cached_tiles=",features.size()," ok=",ok)
 		if not ok:
 			break
+	if not moving_frames.is_empty():
+		moving_frames.sort()
+		print("movement_ms=",total_move_usec/1000.0," frames=",moving_frames.size(),
+			" p99_us=",moving_frames[ceili(moving_frames.size()*0.99)-1]," over_50ms=",over_50ms," worst=",worst)
 	print("peak_tiles=",peak_tiles," peak_nodes=",peak_nodes," static_peak=",OS.get_static_memory_peak_usage(),
 		" video_peak=",video, " longest_frame_us=",max_frame_usec, " ok=",ok)
 	if city.has_method("diagnostics"):
 		print("read_retries=", city.diagnostics().retries)
 	city.free()
+	clock.free()
 	camera.free()
 	await process_frame
 	await process_frame
