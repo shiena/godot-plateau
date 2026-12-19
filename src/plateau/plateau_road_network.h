@@ -221,6 +221,11 @@ private:
     Ref<PLATEAURnWay> from_border_;
     Ref<PLATEAURnWay> to_border_;
     Ref<Curve3D> spline_;
+    Ref<Curve3D> generated_;
+public:
+    bool is_manual() const;
+    void mark_generated();
+private:
     PLATEAURnTurnType turn_type_;
 };
 
@@ -522,6 +527,7 @@ private:
     Ref<PLATEAURnRoad> source_road_;
     TypedArray<PLATEAURnIntersectionEdge> edges_;
     TypedArray<PLATEAURnTrack> tracks_;
+    TypedArray<PLATEAURnTrack> blocked_;
 };
 
 /**

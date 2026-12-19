@@ -1126,15 +1126,40 @@ TypedArray<PLATEAURnIntersectionEdge> PLATEAURnIntersection::get_borders() const
     return result;
 }
 
-void PLATEAURnIntersection::add_track(const Ref<PLATEAURnTrack> &track) {
-    if (track.is_valid()) {
-        tracks_.append(track);
+void PLATEAURnTrack::mark_generated() {
+    generated_ = spline_.is_valid() ? Ref<Curve3D>(spline_->duplicate()) : Ref<Curve3D>();
+}
+
+bool PLATEAURnTrack::is_manual() const {
+    if (generated_.is_null() || spline_.is_null() || spline_->get_point_count() != 2) return true;
+    for (int i = 0; i < 2; ++i) {
+        if (generated_->get_point_position(i) != spline_->get_point_position(i) ||
+            generated_->get_point_in(i) != spline_->get_point_in(i) ||
+            generated_->get_point_out(i) != spline_->get_point_out(i)) return true;
     }
+    return false;
+}
+
+static bool same_turn(const Ref<PLATEAURnTrack> &track, const Ref<PLATEAURnWay> &from, const Ref<PLATEAURnWay> &to) {
+    return track.is_valid() && track->get_from_border().is_valid() && track->get_to_border().is_valid() &&
+        track->get_from_border()->is_same_line_reference(from) && track->get_to_border()->is_same_line_reference(to);
+}
+
+void PLATEAURnIntersection::add_track(const Ref<PLATEAURnTrack> &track) {
+    if (track.is_null()) return;
+    auto from = track->get_from_border(), to = track->get_to_border();
+    if (from.is_null() || to.is_null()) return;
+    for (int i = blocked_.size() - 1; i >= 0; --i)
+        if (same_turn(blocked_[i], from, to)) blocked_.remove_at(i);
+    auto old = find_track(from, to);
+    if (old.is_valid()) tracks_.erase(old);
+    tracks_.append(track);
 }
 
 void PLATEAURnIntersection::remove_track(const Ref<PLATEAURnTrack> &track) {
     int idx = tracks_.find(track);
     if (idx >= 0) {
+        blocked_.append(track);
         tracks_.remove_at(idx);
     }
 }
@@ -1146,9 +1171,7 @@ TypedArray<PLATEAURnTrack> PLATEAURnIntersection::get_tracks() const {
 Ref<PLATEAURnTrack> PLATEAURnIntersection::find_track(const Ref<PLATEAURnWay> &from, const Ref<PLATEAURnWay> &to) const {
     for (int i = 0; i < tracks_.size(); i++) {
         Ref<PLATEAURnTrack> track = tracks_[i];
-        if (track.is_valid() &&
-            track->get_from_border()->is_same_line_reference(from) &&
-            track->get_to_border()->is_same_line_reference(to)) {
+        if (same_turn(track, from, to)) {
             return track;
         }
     }
@@ -1182,7 +1205,14 @@ static PLATEAURnTurnType classify_turn(Vector3 from, Vector3 to) {
 }
 
 void PLATEAURnIntersection::build_tracks() {
+    align();
+    TypedArray<PLATEAURnTrack> edits, old_blocks = blocked_;
+    for (int i = 0; i < tracks_.size(); ++i) {
+        Ref<PLATEAURnTrack> track = tracks_[i];
+        if (track.is_valid() && track->is_manual()) edits.append(track);
+    }
     tracks_.clear();
+    blocked_ = TypedArray<PLATEAURnTrack>();
     auto borders = get_borders();
     for (int i = 0; i < borders.size(); ++i) {
         Ref<PLATEAURnIntersectionEdge> from = borders[i];
@@ -1191,6 +1221,26 @@ void PLATEAURnIntersection::build_tracks() {
         for (int j = 0; j < borders.size(); ++j) {
             Ref<PLATEAURnIntersectionEdge> to = borders[j];
             if (to->get_road() == from->get_road() || !(to->get_flow_type() & FLOW_OUTBOUND)) continue;
+            bool handled = false;
+            for (int k = 0; k < old_blocks.size(); ++k) {
+                if (!same_turn(old_blocks[k], from->get_border(), to->get_border())) continue;
+                blocked_.append(old_blocks[k]);
+                handled = true;
+                break;
+            }
+            if (handled) continue;
+            for (int k = 0; k < edits.size(); ++k) {
+                Ref<PLATEAURnTrack> edited = edits[k];
+                if (!same_turn(edited, from->get_border(), to->get_border())) continue;
+                auto curve = edited->get_spline();
+                if (curve.is_null() || curve->get_point_count() < 2) continue;
+                curve->set_point_position(0, from->calc_center());
+                curve->set_point_position(curve->get_point_count() - 1, to->calc_center());
+                tracks_.append(edited);
+                handled = true;
+                break;
+            }
+            if (handled) continue;
             const auto exit = lane_heading(to, false);
             const auto reach = from->calc_center().distance_to(to->calc_center()) * 0.3f;
             Ref<Curve3D> curve;
@@ -1203,7 +1253,8 @@ void PLATEAURnIntersection::build_tracks() {
             track->set_to_border(to->get_border());
             track->set_spline(curve);
             track->set_turn_type(classify_turn(heading, exit));
-            add_track(track);
+            track->mark_generated();
+            tracks_.append(track);
         }
     }
 }
@@ -1213,7 +1264,26 @@ bool PLATEAURnIntersection::is_empty_intersection() const {
 }
 
 void PLATEAURnIntersection::align() {
-    // Would sort edges clockwise
+    const auto center = get_center();
+    auto angle = [&](Ref<PLATEAURnIntersectionEdge> edge) {
+        Vector3 v = edge->calc_center() - center;
+        return Math::atan2(v.z, v.x);
+    };
+    for (int i = 0; i < edges_.size(); ++i) {
+        Ref<PLATEAURnIntersectionEdge> edge = edges_[i];
+        auto way = edge->get_border();
+        if (way.is_valid() && way->get_point_count() >= 2) {
+            auto a = way->get_point(0) - center;
+            auto b = way->get_point(way->get_point_count() - 1) - center;
+            if (a.cross(b).y > 0) edge->set_border(way->reversed_way());
+        }
+        int j = i;
+        while (j > 0 && angle(edges_[j - 1]) > angle(edge)) {
+            edges_[j] = edges_[j - 1];
+            --j;
+        }
+        edges_[j] = edge;
+    }
 }
 
 bool PLATEAURnIntersection::is_inside_2d(const Vector3 &pos) const {

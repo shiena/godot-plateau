@@ -125,6 +125,7 @@ Dictionary PLATEAURnModel::serialize() const {
             row["from"] = writer.way(track->get_from_border());
             row["to"] = writer.way(track->get_to_border());
             row["turn"] = static_cast<int>(track->get_turn_type());
+            row["manual"] = track->is_manual();
             auto curve = track->get_spline();
             PackedVector3Array points;
             if (curve.is_valid()) {
@@ -135,6 +136,14 @@ Dictionary PLATEAURnModel::serialize() const {
                 }
             }
             row["curve"] = points;
+            turns.append(row);
+        }
+        for (int j = 0; j < junction->blocked_.size(); ++j) {
+            Ref<PLATEAURnTrack> track = junction->blocked_[j];
+            Dictionary row;
+            row["from"] = writer.way(track->get_from_border());
+            row["to"] = writer.way(track->get_to_border());
+            row["blocked"] = true;
             turns.append(row);
         }
         data["tracks"] = turns;
@@ -274,7 +283,13 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
                 for (int k = 0; k+2 < points.size(); k += 3) curve->add_point(points[k], points[k+1], points[k+2]);
                 track->set_spline(curve);
             }
-            junction->add_track(track);
+            if (row.get("blocked", false)) {
+                junction->blocked_.append(track);
+            } else {
+                if (!bool(row.get("manual", true)) && track->get_spline().is_valid() &&
+                        track->get_spline()->get_point_count() == 2) track->mark_generated();
+                junction->add_track(track);
+            }
         }
     });
     each(roads, [&](int64_t id, Variant value) {

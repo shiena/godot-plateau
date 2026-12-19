@@ -18,6 +18,7 @@ TESTS = [
     ("mesh_batches", "input=257", FIXTURE),
     ("align_surfaces", "ok=true"),
     ("map_uvs", "ok=true"),
+    ("parity", "parity ok=true", FIXTURE),
     ("roads", "ok=true", FIXTURE),
     ("road_save", "ok=true"),
     ("road_edit", "road edit ok=true"),
