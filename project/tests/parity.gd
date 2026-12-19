@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _tracks()
+	var ok := _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -31,3 +31,23 @@ func _tracks() -> bool:
 		if track.spline.point_count == 3:
 			return junction.get_tracks().size() == 5 and track.spline.get_point_position(1) == Vector3(1, 2, 3)
 	return false
+
+func _history() -> bool:
+	var node := Layer.new()
+	node.network_data = var_to_bytes(Roads.sample(2).serialize())
+	root.add_child(node)
+	var before := node.network_data
+	var draft := node.editable_copy()
+	var roads := draft.get_roads()
+	var other := node.get_surface(roads[1].id).mesh
+	var line := roads[0].get_main_lanes()[0].get_left_way().get_line_string()
+	var points := line.get_points()
+	points.insert(1, points[0].lerp(points[1], 0.5) + Vector3.UP)
+	line.set_points(points)
+	var pair := node.history_pair(draft.serialize())
+	node.apply_history(pair[0])
+	var ok := node.network_data != before and other == node.get_surface(roads[1].id).mesh
+	node.apply_history(pair[1])
+	ok = ok and node.network_data == before and var_to_bytes(pair).size() < before.size()
+	node.free()
+	return ok

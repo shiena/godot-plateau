@@ -244,19 +244,25 @@ func _choose_files() -> void:
 func _from_files(paths: PackedStringArray) -> void:
 	var root := _root()
 	if root:
-		create_layer(root, Source.from_files(paths, int(zone.value)))
+		var geo := {}
+		create_layer(root, Source.from_files(paths, int(zone.value), geo), geo)
 
 func _from_selection() -> void:
 	var root := _root()
 	if root:
-		create_layer(root, Source.from_selection(EditorInterface.get_selection().get_selected_nodes(), root))
+		var geo := {}
+		create_layer(root, Source.from_selection(EditorInterface.get_selection().get_selected_nodes(), root, geo), geo)
 
-func create_layer(root: Node3D, network: PLATEAURnModel) -> void:
+func create_layer(root: Node3D, network: PLATEAURnModel, geo := {}) -> void:
 	if not network or not network.get_road_count():
 		notice("No LOD1 roads found. Select an imported road subtree or open a tran GML file.", true)
 		return
 	var target := Layer.new()
 	target.name = "RoadNetwork"
+	target.zone_id = geo.get("zone", 0)
+	target.reference_point = geo.get("origin", Vector3.ZERO)
+	target.unit_scale = geo.get("scale", 1.0)
+	target.source_transform = geo.get("transform", Transform3D.IDENTITY)
 	target.network_data = var_to_bytes(network.serialize())
 	var history := plugin.get_undo_redo()
 	history.create_action("Create PLATEAU road layer", UndoRedo.MERGE_DISABLE, root)
@@ -422,14 +428,14 @@ func _edit_shape(action: String) -> void:
 		_sync_vertex()
 
 func commit_model(action: String, model: PLATEAURnModel) -> bool:
-	var bytes := var_to_bytes(model.serialize())
-	if bytes == layer.network_data:
+	var pair := layer.history_pair(model.serialize())
+	if pair.is_empty():
 		notice("No changes to apply.", true)
 		return false
 	var history := plugin.get_undo_redo()
 	history.create_action("PLATEAU: " + action, UndoRedo.MERGE_DISABLE, layer)
-	history.add_do_property(layer, "network_data", bytes)
-	history.add_undo_property(layer, "network_data", layer.network_data)
+	history.add_do_method(layer, "apply_history", pair[0])
+	history.add_undo_method(layer, "apply_history", pair[1])
 	history.commit_action()
 	notice(action + " applied. Undo with the editor’s Undo command.")
 	return true

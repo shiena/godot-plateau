@@ -2,7 +2,7 @@
 extends RefCounted
 
 ## Use a common origin across the selected LOD1 files.
-static func from_files(paths: PackedStringArray, zone: int) -> PLATEAURnModel:
+static func from_files(paths: PackedStringArray, zone: int, geo := {}) -> PLATEAURnModel:
 	var options := PLATEAUMeshExtractOptions.new()
 	options.min_lod = 1
 	options.max_lod = 1
@@ -15,10 +15,11 @@ static func from_files(paths: PackedStringArray, zone: int) -> PLATEAURnModel:
 			return null
 		if rows.is_empty():
 			options.reference_point = city.get_projected_center(zone)
+			geo.merge({"zone": zone, "origin": options.reference_point}, true)
 		rows.append_array(city.extract_meshes(options))
 	return PLATEAURnModel.create_from_mesh_data(rows)
 
-static func from_selection(nodes: Array[Node], root: Node3D) -> PLATEAURnModel:
+static func from_selection(nodes: Array[Node], root: Node3D, geo := {}) -> PLATEAURnModel:
 	var rows: Array[PLATEAUMeshData] = []
 	var visited := {}
 	for node in nodes:
@@ -32,6 +33,15 @@ static func from_selection(nodes: Array[Node], root: Node3D) -> PLATEAURnModel:
 				continue
 			visited[mi] = true
 			var local := root.global_transform.affine_inverse() * mi.global_transform
+			var parent: Node = mi
+			while parent and not parent.has_meta("plateau_zone_id"):
+				parent = parent.get_parent()
+			if parent is Node3D:
+				var frame := {"zone": parent.get_meta("plateau_zone_id"), "origin": parent.get_meta("plateau_reference_point", Vector3.ZERO),
+					"scale": parent.get_meta("plateau_unit_scale", 1.0), "transform": root.global_transform.affine_inverse() * parent.global_transform}
+				if not geo.is_empty() and geo != frame:
+					return null
+				geo.merge(frame)
 			_extract(mi, local, rows)
 	return PLATEAURnModel.create_from_mesh_data(rows)
 

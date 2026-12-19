@@ -4,6 +4,11 @@ extends "plateau_road_display.gd"
 ## Only the editable graph belongs to the scene. Surface nodes are transient.
 signal network_changed
 
+@export_range(0, 19) var zone_id := 0
+@export var reference_point := Vector3.ZERO
+@export var unit_scale := 1.0
+@export var source_transform := Transform3D.IDENTITY
+var _dirty := PackedInt64Array()
 var model: PLATEAURnModel
 var items := {}
 var selected_id := 0
@@ -28,7 +33,8 @@ func _restore() -> void:
 	model = editable_copy()
 	for item in model.get_roads() + model.get_intersections():
 		items[item.id] = item
-	regenerate(model)
+	regenerate(model, _dirty)
+	_dirty = PackedInt64Array()
 	select_item(selected_id)
 	network_changed.emit()
 
@@ -73,3 +79,64 @@ func pick(origin: Vector3, direction: Vector3) -> int:
 				found = id
 				nearest = distance
 	return found
+
+# Keep only changed rows for geometry edits. A topology change can renumber
+# the entire graph, so store a compressed snapshot in that case.
+func history_pair(next: Dictionary) -> Array:
+	var old: Dictionary = bytes_to_var(network_data)
+	var changes := {}
+	var undo := {}
+	for table in next:
+		if old.get(table) == next[table]:
+			continue
+		if not next[table] is Dictionary or not old.has(table) or old[table].keys() != next[table].keys():
+			return [_snapshot(next), _snapshot(old)]
+		changes[table] = {}
+		undo[table] = {}
+		for id in next[table]:
+			if old[table][id] != next[table][id]:
+				changes[table][id] = next[table][id]
+				undo[table][id] = old[table][id]
+	if changes.is_empty():
+		return []
+	var dirty := _affected(next, changes)
+	return [{"rows": changes, "ids": dirty}, {"rows": undo, "ids": dirty}]
+
+func _snapshot(data: Dictionary) -> Dictionary:
+	var raw := var_to_bytes(data)
+	return {"size": raw.size(), "bytes": raw.compress(FileAccess.COMPRESSION_ZSTD)}
+
+func _affected(data: Dictionary, changes: Dictionary) -> PackedInt64Array:
+	var ways: Dictionary = changes.get("ways", {}).duplicate()
+	var walks: Dictionary = changes.get("walks", {}).duplicate()
+	for id in data.ways:
+		if changes.get("lines", {}).has(data.ways[id].line):
+			ways[id] = true
+	for id in data.walks:
+		for key in ["inside", "outside", "start", "end"]:
+			if ways.has(data.walks[id][key]):
+				walks[id] = true
+	var ids := {}
+	for table in ["roads", "junctions"]:
+		for id in data[table]:
+			var item: Dictionary = data[table][id]
+			if changes.get(table, {}).has(id):
+				ids[id] = true
+			for walk in item.get("sidewalks", []):
+				if walks.has(walk):
+					ids[id] = true
+			for row in item.get("lanes", item.get("edges", [])):
+				for key in ["left", "right", "start", "end", "border"]:
+					if ways.has(row.get(key, 0)):
+						ids[id] = true
+	return PackedInt64Array(ids.keys())
+
+func apply_history(delta: Dictionary) -> void:
+	if delta.has("bytes"):
+		network_data = delta.bytes.decompress(delta.size, FileAccess.COMPRESSION_ZSTD)
+		return
+	var data: Dictionary = bytes_to_var(network_data)
+	for table in delta.rows:
+		data[table].merge(delta.rows[table], true)
+	_dirty = delta.ids
+	network_data = var_to_bytes(data)
