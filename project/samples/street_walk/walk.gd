@@ -3,6 +3,9 @@ extends Node3D
 const Loop = preload("res://samples/street_walk/block_loop.gd")
 const START := Loop.START
 const SPEED := 0.96
+const VIEWS := [2.83, 1.32, 0.0]
+const DEFAULT_ZOOM := 3.95
+const DEFAULT_PITCH := 0.10
 const Landmarks = preload("res://samples/street_walk/landmarks.gd")
 
 enum Character { GOBOT, SOPHIA }
@@ -19,11 +22,10 @@ var actor: Node3D
 @onready var landmarks := Landmarks.new($Shinjuku.mesh)
 @onready var district: TriangleMesh = $Shinjuku.mesh.generate_triangle_mesh()
 var distance := START
-var orbit := 0.0
-var opening := 0.0
+var orbit: float = VIEWS[0]
 var camera_mode := 0
-var pitch := 0.13
-var zoom := 4.45
+var pitch := DEFAULT_PITCH
+var zoom := DEFAULT_ZOOM
 var following := Vector3.ZERO
 var heading := 0.0
 var walking := true
@@ -38,7 +40,6 @@ func _ready() -> void:
 	prior_msaa = get_viewport().msaa_3d
 	if prior_msaa == Viewport.MSAA_DISABLED:
 		get_viewport().msaa_3d = Viewport.MSAA_4X
-	orbit = 2.83
 	_select_character()
 	reset_view()
 
@@ -66,12 +67,8 @@ func _process(delta: float) -> void:
 	if walking:
 		distance += delta * SPEED
 	idle += delta
-	if opening < 7.0:
-		if walking:
-			opening += delta
-		orbit = 2.83 * (1.0 - smoothstep(0.8, 7.0, opening))
-	elif not dragging and idle > 2.5:
-		var target: float = [0.0, 1.32, 2.58][camera_mode]
+	if not dragging and idle > 2.5:
+		var target: float = VIEWS[camera_mode]
 		orbit = lerp_angle(orbit, target, 1.0 - exp(-2.0 * delta))
 	_update_view(delta)
 	landmarks.update(route(distance), camera, $Shinjuku.global_transform, delta)
@@ -111,7 +108,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			zoom = clampf(zoom + (-0.35 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.35), 2.6, 6.5)
 	if event is InputEventMouseMotion and dragging:
-		opening = 7.0
 		orbit = wrapf(orbit - event.relative.x * 0.006, -PI, PI)
 		pitch = clampf(pitch + event.relative.y * 0.004, -0.06, 0.76)
 		idle = 0.0
@@ -123,15 +119,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				walking = not walking
 			KEY_C:
-				opening = 7.0
 				idle = 3.0
-				camera_mode = (camera_mode + 1) % 3
+				camera_mode = (camera_mode + 1) % VIEWS.size()
 			KEY_R:
-				opening = 0.0
 				camera_mode = 0
 				distance = START
-				orbit = 2.83
-				pitch = 0.13
-				zoom = 4.45
+				orbit = VIEWS[0]
+				pitch = DEFAULT_PITCH
+				zoom = DEFAULT_ZOOM
 				walking = true
 				reset_view()

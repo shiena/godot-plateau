@@ -119,6 +119,15 @@ func _views(city: Node, records: Dictionary) -> bool:
 		city.landmarks.update(point, camera, map, 0.2)
 	return records[city.landmarks.current].attributes["gml:name"] == "新宿住友ビル"
 
+func _face_visible(city: Node) -> bool:
+	var actor: Node3D = city.actor
+	var camera: Camera3D = city.camera
+	var face := actor.global_position + Vector3.UP * 1.32
+	var front := actor.global_basis.z.normalized()
+	return (front.dot(face.direction_to(camera.global_position)) > 0.80
+		and camera.is_position_in_frustum(face)
+		and city.district.intersect_segment(face, camera.global_position).is_empty())
+
 func _tour(city: Node) -> bool:
 	var records: Dictionary = city.get_node("Shinjuku").get_meta("plateau_features")
 	if not _views(city, records):
@@ -129,7 +138,7 @@ func _tour(city: Node) -> bool:
 	city.orbit = -PI * 0.5
 	city.reset_view()
 	var clipped: bool = city.camera.position.x > 242.7 and city.boom < 1.0
-	city.orbit = 2.83
+	city.orbit = city.VIEWS[0]
 	if not clipped:
 		print("Camera passed into a building ",city.camera.position)
 		return false
@@ -141,6 +150,9 @@ func _tour(city: Node) -> bool:
 	for second in ceili(Loop.LAP / city.SPEED):
 		for i in 5:
 			city._process(0.2)
+			if not _face_visible(city):
+				print("Face hidden at ", city.distance, " ",city.camera.position)
+				return false
 		var id: String = city.landmarks.current
 		if not records.has(id):
 			print("Missing label at ", second, " ",city.distance)
@@ -152,8 +164,7 @@ func _tour(city: Node) -> bool:
 			times.append(second)
 			previous = id
 	city.distance = city.START
-	city.opening = 0.0
-	city.orbit = 2.83
+	city.orbit = city.VIEWS[0]
 	city.reset_view()
 	for i in range(1, times.size()):
 		if times[i] - times[i-1] < 30:
@@ -215,9 +226,9 @@ func _panel(city: Node) -> bool:
 		ok = ok and cyan > 20
 	city.distance = city.START
 	city.get_node("Avenue").set_process(true)
-	city.pitch = 0.13
-	city.orbit = 2.83
-	city.zoom = 4.45
+	city.pitch = city.DEFAULT_PITCH
+	city.orbit = city.VIEWS[0]
+	city.zoom = city.DEFAULT_ZOOM
 	city.reset_view()
 	return ok
 
@@ -306,6 +317,12 @@ func _run() -> void:
 	_key(city, KEY_C)
 	city._process(2.0)
 	ok = ok and absf(angle_difference(city.orbit, 1.32)) < 0.05
+	_key(city, KEY_C)
+	city._process(2.0)
+	ok = ok and absf(angle_difference(city.orbit, 0)) < 0.05
+	_key(city, KEY_C)
+	city._process(2.0)
+	ok = ok and _face_visible(city)
 	_key(city, KEY_R)
 	ok = ok and city.walking and city.distance == city.START
 	ok = ok and actor.player.current_animation == "Walk"
