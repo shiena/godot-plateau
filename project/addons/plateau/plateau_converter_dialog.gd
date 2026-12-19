@@ -1641,301 +1641,117 @@ static func _do_import(
 			print("[PLATEAU Converter] Saved ", entry)
 		_import_finished(dialog, status == OK, progress_label)
 		return
-	var meshes_dir = output_base.path_join("meshes")
-	var textures_dir = output_base.path_join("textures")
-
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(meshes_dir))
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(textures_dir))
-
-	print("[PLATEAU Converter] Output directories:")
-	print("  Base: ", output_base)
-	print("  Meshes: ", meshes_dir)
-	print("  Textures: ", textures_dir)
-
-	# Create root node
-	var root = PLATEAUInstancedCityModel.new()
-	root.name = scene_name
+	var root := PLATEAUInstancedCityModel.new()
+	root.name = scene_name.validate_node_name()
 	root.zone_id = zone_id
-
-	# Set LOD Auto-Switch settings
+	root.coordinate_system = coordinate_system
+	root.mesh_granularity = granularity
+	root.min_lod = lod_min
+	root.max_lod = lod_max
 	root.lod_auto_switch_enabled = lod_auto_switch
 	root.lod2_distance = lod2_distance
 	root.lod1_distance = lod1_distance
 	root.lod_disable_in_editor = true
 
-	# Track copied textures to avoid duplicates
-	var copied_textures: Dictionary = {}
-
-	var total_files = gml_paths.size()
-	var first_file = true
-	var reference_point = Vector3.ZERO
-
-	for i in range(total_files):
-		var gml_path = gml_paths[i]
-		var file_name = gml_path.get_file()
-		progress_label.text = "Processing: %s (%d/%d)" % [file_name, i + 1, total_files]
-
-		var city_model = PLATEAUCityModel.new()
-		city_model.log_level = PLATEAUCityModel.LOG_LEVEL_NONE
-		if not city_model.load(gml_path):
-			push_error("[PLATEAU Converter] Failed to load: " + gml_path)
-			continue
-
-		var options = PLATEAUMeshExtractOptions.new()
-		options.coordinate_zone_id = zone_id
-
-		if first_file:
-			if transform_type == 0:  # Local
-				var center_latlon = city_model.get_center_point(zone_id)
-				var geo_ref = PLATEAUGeoReference.new()
-				geo_ref.zone_id = zone_id
-				reference_point = geo_ref.project(center_latlon)
-			else:
-				reference_point = Vector3.ZERO
-
-			root.set_reference_point(reference_point)
-
-			# Store latitude/longitude in root
-			var center = city_model.get_center_point(zone_id)
-			var geo_ref = PLATEAUGeoReference.new()
-			geo_ref.zone_id = zone_id
-			var latlon = geo_ref.unproject(reference_point)
-			# Note: get_center_point returns Vector3(lat, lon, 0) in some implementations
-			first_file = false
-
-		options.reference_point = reference_point
-		options.mesh_granularity = granularity
-		options.min_lod = lod_min
-		options.max_lod = lod_max
-		options.highest_lod_only = highest_lod_only
-		options.export_appearance = export_textures
-		options.enable_texture_packing = texture_packing
-		options.texture_packing_resolution = texture_resolution
-		options.unit_scale = 1.0
-
-		var extracted = city_model.extract_meshes(options)
-
-		# Create GML transform node
-		var gml_node = Node3D.new()
-		gml_node.name = file_name.get_basename()
-		root.add_child(gml_node)
-		gml_node.owner = root
-
-		# Process extracted meshes and organize by LOD
-		var lod_meshes: Dictionary = {}  # LOD number -> Array of mesh data
-
-		for root_mesh in extracted:
-			_collect_meshes_by_lod(root_mesh, lod_meshes)
-
-		# Create LOD nodes and save meshes
-		var lod_keys = lod_meshes.keys()
-		lod_keys.sort()
-
-		for lod in lod_keys:
-			var lod_node = Node3D.new()
-			lod_node.name = "LOD%d" % lod
-			gml_node.add_child(lod_node)
-			lod_node.owner = root
-
-			var mesh_array = lod_meshes[lod]
-			for j in range(mesh_array.size()):
-				var mesh_data = mesh_array[j]
-				var mesh = mesh_data.get_mesh()
-				if mesh == null:
-					continue
-
-				# Save mesh as .res file
-				var mesh_name = mesh_data.get_name()
-				if mesh_name.is_empty():
-					mesh_name = "mesh_%d" % mesh_data.get_instance_id()
-
-				var mesh_filename = "%s_LOD%d_%s.res" % [file_name.get_basename(), lod, mesh_name.replace("/", "_")]
-				var mesh_path = meshes_dir.path_join(mesh_filename)
-
-				# Copy textures if needed
-				if export_textures:
-					_copy_mesh_data_textures(mesh_data, mesh, gml_path, textures_dir, copied_textures)
-
-				ResourceSaver.save(mesh, mesh_path)
-
-				# Get transform before clearing reference
-				var mesh_transform = mesh_data.get_transform()
-
-				# Clear reference to release memory
-				mesh_array[j] = null
-
-				# Create MeshInstance3D with loaded mesh (new reference)
-				var mi = MeshInstance3D.new()
-				mi.name = mesh_name.replace("/", "_")
-				mi.mesh = load(mesh_path)
-				mi.transform = mesh_transform
-
-				# Note: LOD visibility ranges are applied later via root.apply_lod_settings()
-				# This allows LOD settings to be changed in the Inspector after import
-
-				lod_node.add_child(mi)
-				mi.owner = root
-
-			# Clear array after processing each LOD
-			lod_meshes[lod].clear()
-
-		# Clear all references for this GML file to release memory
-		lod_meshes.clear()
-		extracted.clear()
-		city_model = null
-
-		var progress = 5 + int(85.0 * (i + 1) / total_files)
-		progress_bar.value = progress
-
-	# Apply LOD settings to all MeshInstance3D nodes
-	progress_label.text = "Applying LOD settings..."
-	root.apply_lod_settings()
-
-	# Save the scene
-	progress_label.text = "Saving scene..."
-	progress_bar.value = 95
-
-	var packed_scene = PackedScene.new()
-	var result = packed_scene.pack(root)
-
-	if result != OK:
-		push_error("[PLATEAU Converter] Failed to pack scene: " + str(result))
-		_import_finished(dialog, false, progress_label)
-		root.queue_free()
-		return
-
-	var scene_path = output_base.path_join(scene_name + ".tscn")
-	result = ResourceSaver.save(packed_scene, scene_path)
-
-	if result != OK:
-		push_error("[PLATEAU Converter] Failed to save scene: " + str(result))
-		_import_finished(dialog, false, progress_label)
-		root.queue_free()
-		return
-
-	root.queue_free()
-
-	progress_bar.value = 100
-
-	var elapsed := (Time.get_ticks_msec() - start_time) / 1000.0
-
-	print("[PLATEAU Converter] Import completed in %.2f seconds" % elapsed)
-	print("[PLATEAU Converter] Scene saved to: %s" % scene_path)
-	print("[PLATEAU Converter] Textures copied: %d" % copied_textures.size())
-
-	_import_finished(dialog, true, progress_label)
+	var options := PLATEAUMeshExtractOptions.new()
+	options.coordinate_zone_id = zone_id
+	options.coordinate_system = coordinate_system
+	options.mesh_granularity = granularity
+	options.min_lod = lod_min
+	options.max_lod = lod_max
+	options.highest_lod_only = highest_lod_only
+	options.export_appearance = export_textures
+	options.enable_texture_packing = texture_packing
+	options.texture_packing_resolution = texture_resolution
+	var entry_path := String(output_base).path_join(scene_name + ".tscn")
+	var status := _save_import(root, gml_paths, options, transform_type == 0, entry_path, progress_bar, progress_label)
+	root.free()
+	if status == OK:
+		progress_bar.value = 100
+		print("[PLATEAU Converter] Saved ", entry_path, " in ", Time.get_ticks_msec() - start_time, " ms")
+	else:
+		push_warning("[PLATEAU Converter] Import failed: " + error_string(status))
+	_import_finished(dialog, status == OK, progress_label)
 
 
-static func _collect_meshes_by_lod(mesh_data, lod_meshes: Dictionary, current_lod: int = -1) -> void:
-	var name = mesh_data.get_name()
-
-	# Try to parse LOD from name
-	var lod = current_lod
-	var lod_regex = RegEx.new()
-	lod_regex.compile("LOD(\\d+)")
-	var match_result = lod_regex.search(name)
-	if match_result:
-		lod = match_result.get_string(1).to_int()
-
-	# If this mesh has geometry, add it
-	if mesh_data.get_mesh() != null:
-		var target_lod = lod if lod >= 0 else 0
-		if not lod_meshes.has(target_lod):
-			lod_meshes[target_lod] = []
-		lod_meshes[target_lod].append(mesh_data)
-
-	# Process children
-	for child in mesh_data.get_children():
-		_collect_meshes_by_lod(child, lod_meshes, lod)
-
-
-static func _copy_mesh_data_textures(mesh_data, mesh: ArrayMesh, gml_path: String, textures_dir: String, copied_textures: Dictionary) -> void:
-	if mesh == null:
-		return
-
-	var gml_dir = gml_path.get_base_dir()
-
-	# Get texture paths from mesh_data (stored during extraction)
-	var texture_paths = mesh_data.get_texture_paths()
-
-	for surface_idx in range(mesh.get_surface_count()):
-		var mat = mesh.surface_get_material(surface_idx)
-		if mat == null or not mat is StandardMaterial3D:
-			continue
-
-		var std_mat = mat as StandardMaterial3D
-		var tex = std_mat.albedo_texture
-
-		if tex == null:
-			continue
-
-		# Get texture path from mesh_data or from resource
-		var tex_path = ""
-		if surface_idx < texture_paths.size():
-			tex_path = texture_paths[surface_idx]
-		if tex_path.is_empty():
-			tex_path = tex.resource_path
-
-		if tex_path.is_empty() or tex_path.begins_with("res://"):
-			continue
-
-		# Already copied?
-		if copied_textures.has(tex_path):
-			# Update material to use copied texture
-			var cached_tex = load(copied_textures[tex_path])
-			if cached_tex:
-				std_mat.albedo_texture = cached_tex
-			continue
-
-		# Resolve texture path (may be relative to GML)
-		var src_global = tex_path
-		if not tex_path.is_absolute_path():
-			# Try relative to GML directory
-			src_global = gml_dir.path_join(tex_path)
-			# Also try parent directories (PLATEAU data structure: udx/bldg/xxx.gml, appearance/xxx.jpg)
-			if not FileAccess.file_exists(src_global):
-				var parent_dir = gml_dir.get_base_dir()
-				src_global = parent_dir.path_join(tex_path)
-			if not FileAccess.file_exists(src_global):
-				var grandparent_dir = gml_dir.get_base_dir().get_base_dir()
-				src_global = grandparent_dir.path_join(tex_path)
-
-		if not FileAccess.file_exists(src_global):
-			push_warning("[PLATEAU Converter] Texture not found: " + tex_path)
-			continue
-
-		# Copy texture file
-		var tex_filename = tex_path.get_file()
-
-		# Avoid filename collision by adding hash if needed
-		var dest_path = textures_dir.path_join(tex_filename)
-		var dest_global = ProjectSettings.globalize_path(dest_path)
-
-		if FileAccess.file_exists(dest_global):
-			# File exists, check if it's the same
-			var existing_hash = FileAccess.get_md5(dest_global)
-			var new_hash = FileAccess.get_md5(src_global)
-			if existing_hash != new_hash:
-				# Different file, add suffix
-				var base = tex_filename.get_basename()
-				var ext = tex_filename.get_extension()
-				tex_filename = "%s_%d.%s" % [base, tex_path.hash(), ext]
-				dest_path = textures_dir.path_join(tex_filename)
-				dest_global = ProjectSettings.globalize_path(dest_path)
-
-		if not FileAccess.file_exists(dest_global):
-			var err = DirAccess.copy_absolute(src_global, dest_global)
+## Publish only after the complete hierarchy and all external resources reopen.
+static func _save_import(root: PLATEAUInstancedCityModel, paths: Array[String],
+		options: PLATEAUMeshExtractOptions, local: bool, entry: String,
+		bar: ProgressBar, label: Label) -> Error:
+	var folder := entry.get_base_dir().path_join("meshes_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	if DirAccess.dir_exists_absolute(folder):
+		return ERR_ALREADY_EXISTS
+	var err := DirAccess.make_dir_recursive_absolute(folder)
+	if err != OK:
+		return err
+	var geo := root.get_geo_reference()
+	var count := 0
+	for i in paths.size():
+		var path := paths[i]
+		label.text = "Processing " + path.get_file()
+		var model := PLATEAUCityModel.new()
+		model.log_level = PLATEAUCityModel.LOG_LEVEL_NONE
+		if not model.load(ProjectSettings.globalize_path(path)):
+			push_warning("Could not load " + path)
+			return ERR_FILE_CANT_READ
+		if i == 0 and local:
+			options.reference_point = geo.project(model.get_center_point(geo.zone_id))
+			root.set_reference_point(options.reference_point)
+			geo = root.get_geo_reference()
+		var data := model.extract_meshes(options)
+		if data.is_empty():
+			return ERR_FILE_MISSING_DEPENDENCIES
+		var importer := PLATEAUImporter.new()
+		importer.show_only_max_lod = false
+		var branch := importer.import_to_portable_scene(data, path.get_file().get_basename(), geo, options, path)
+		importer.free()
+		if not branch:
+			return ERR_CANT_CREATE
+		root.add_child(branch, true)
+		var meshes := branch.find_children("*", "MeshInstance3D", true, false)
+		if meshes.is_empty():
+			return ERR_INVALID_DATA
+		for mi in meshes:
+			var mesh_path := folder.path_join("%d.res" % count)
+			err = ResourceSaver.save(mi.mesh, mesh_path)
 			if err != OK:
-				push_error("[PLATEAU Converter] Failed to copy texture: " + src_global + " -> " + dest_global)
-				continue
-			print("[PLATEAU Converter] Copied texture: ", tex_filename)
+				return err
+			mi.mesh = ResourceLoader.load(mesh_path, "ArrayMesh", ResourceLoader.CACHE_MODE_IGNORE)
+			if not mi.mesh:
+				return ERR_FILE_CORRUPT
+			count += 1
+		bar.value = 5 + 85.0 * (i + 1) / paths.size()
+	if count == 0:
+		return ERR_INVALID_DATA
+	label.text = "Verifying scene..."
+	root.apply_lod_settings()
+	var pending := folder.path_join("entry.tscn")
+	var portable := preload("plateau_portable.gd")
+	err = portable.save_scene(root, pending)
+	if err != OK:
+		return err
+	var packed := ResourceLoader.load(pending, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene
+	if not packed:
+		return ERR_FILE_CORRUPT
+	var restored := packed.instantiate()
+	if not restored:
+		return ERR_FILE_CORRUPT
+	var valid := _mesh_signature(root) == _mesh_signature(restored)
+	restored.free()
+	if not valid:
+		return ERR_FILE_CORRUPT
+	return DirAccess.rename_absolute(pending, entry)
 
-		copied_textures[tex_path] = dest_path
 
-		# Update material to use copied texture
-		var new_tex = load(dest_path)
-		if new_tex:
-			std_mat.albedo_texture = new_tex
+static func _mesh_signature(root: Node) -> Array:
+	var rows := []
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var row := [root.get_path_to(mi), mi.mesh.get_surface_count() if mi.mesh else -1]
+		for key in ["gml_id", "city_object_type", "attributes", "city_objects", "plateau_features"]:
+			if mi.has_meta(key):
+				row.append(mi.get_meta(key))
+		rows.append(row)
+	return rows
 
 
 static func _import_finished(dialog: AcceptDialog, success: bool, progress_label: Label) -> void:
