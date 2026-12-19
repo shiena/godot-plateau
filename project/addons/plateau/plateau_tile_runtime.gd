@@ -185,6 +185,11 @@ class TileScheduler:
 		disposals.clear()
 		discard.clear()
 
+	func take(key: String) -> PackedScene:
+		var packed: PackedScene = ready[key]
+		ready.erase(key)
+		return packed
+
 	func discard_ready(threaded_loading: bool) -> void:
 		if threaded_loading:
 			discard.append_array(ready.values())
@@ -266,6 +271,123 @@ class TileScheduler:
 				_drop_references(batch)
 
 
+## Own all scene-tree mutations here. The scheduler never receives a live tile.
+class TileLifecycle:
+	var _state: TileState
+	var _planner: TilePlanner
+	var _jobs: TileScheduler
+	var retries := 0
+
+	func _init(state: TileState, planner: TilePlanner, jobs: TileScheduler) -> void:
+		_state = state
+		_planner = planner
+		_jobs = jobs
+
+	func _display(keys: Array, show_layer: bool) -> void:
+		for key in keys:
+			if _state.resident.has(key):
+				var node: Node3D = _state.resident[key]
+				node.visible = show_layer
+				node.process_mode = Node.PROCESS_MODE_INHERIT if show_layer else Node.PROCESS_MODE_DISABLED
+
+	func _refresh_visibility() -> void:
+		for layer in _planner.layers.values():
+			var ready: bool = not layer.detail.is_empty()
+			for key in layer.detail:
+				if not _state.resident.has(key):
+					ready = false
+					break
+			_display(layer.base, not ready)
+			_display(layer.detail, ready)
+
+	func _release(key: String) -> void:
+		_display([key], false)
+		_state.retire(key)
+
+	# Hold references until Godot has removed the node. The last reference to
+	# a merged tile can own thousands of nested CityGML attribute dictionaries.
+	static func _hold_metadata(instance: Node, refs: Array) -> void:
+		for mi in instance.find_children("*", "MeshInstance3D", true, false):
+			for key in [&"city_objects", &"plateau_features", &"attributes"]:
+				if mi.has_meta(key):
+					refs.append(mi.get_meta(key))
+
+	func _retire(city: Node3D, all: bool) -> int:
+		# Bound waiting metadata as well as the number of running workers.
+		var slots: int = city.parallel_disposals - _jobs.discard.size()
+		if not all and city.threaded_loading and slots <= 0:
+			return 0
+		var cost := 0
+		for entry in _state.retiring.values():
+			var instance: Node = entry.node.get_ref()
+			if not instance:
+				continue
+			if not all and cost and cost + entry.cost > city.unload_budget:
+				break
+			if not instance.is_queued_for_deletion():
+				if city.threaded_loading:
+					_hold_metadata(instance, entry.metadata)
+				instance.queue_free()
+			# A second step in the same frame still consumes these reservations.
+			cost += int(entry.cost)
+			slots -= 1
+			if not all and city.threaded_loading and slots <= 0:
+				break
+		return cost
+
+	func release_unwanted(city: Node3D, all := false) -> int:
+		var leaving := []
+		for key in _state.resident:
+			if not _planner.wanted.has(key):
+				leaving.append(key)
+		# Start small merged subtrees first. Their large dictionaries can then
+		# be released while the main thread removes the node-heavy detail tiles.
+		if city.threaded_loading and leaving.size() > 1:
+			leaving.sort_custom(func(a, b):
+				return _state.resident[a].get_meta("plateau_cost") < _state.resident[b].get_meta("plateau_cost"))
+		for key in leaving:
+			_release(key)
+		var retiring := _retire(city, all)
+		_refresh_visibility()
+		return retiring
+
+	func integrate_next(city: Node3D) -> void:
+		for key in _planner.wanted:
+			if _jobs.pending.has(key) or (city.threaded_loading and not _jobs.ready.has(key)):
+				continue
+			if not _state.available(key):
+				continue
+			var tile: Dictionary = _planner.wanted[key]
+			if not _state.fits(tile.nodes, city.max_nodes, city.max_tiles):
+				return
+			var instance: Node3D
+			if city.threaded_loading:
+				instance = instantiate_scene(_jobs.take(key))
+				# A threaded read can fail transiently when revisiting a recently unloaded scene.
+				if not instance and FileAccess.file_exists(city.tile_path(tile)):
+					retries += 1
+					instance = city.instantiate_tile(tile)
+			else:
+				instance = city.instantiate_tile(tile)
+			if not instance:
+				_state.fail(tile, city.catalog.get("levels", false))
+				# Discard the incomplete layer as a unit on the next frame.
+				city._dirty = true
+				return
+			_state.admit(key, instance, tile.nodes)
+			city.add_child(instance)
+			_refresh_visibility()
+			return
+
+	static func instantiate_scene(packed: PackedScene) -> Node3D:
+		if not packed:
+			return null
+		var node := packed.instantiate() as Node3D
+		if node:
+			node.set_meta("plateau_transient_tile", true)
+		return node
+
+
 @export_storage var catalog: Dictionary
 @export_storage var directory: String
 @export_range(1, 10000) var max_tiles := 128:
@@ -298,11 +420,11 @@ class TileScheduler:
 		high_resolution_groups = value
 		_dirty = true
 
-var _retries := 0
 var _planner := TilePlanner.new()
 var _last_position := Vector3.INF
 var _state := TileState.new()
 var _jobs := TileScheduler.new(_state, _planner)
+var _scene := TileLifecycle.new(_state, _planner, _jobs)
 var _dirty := false
 
 func _ready() -> void:
@@ -348,66 +470,13 @@ func _plan(local_position: Vector3) -> void:
 static func bounds(tile: Dictionary) -> AABB:
 	return TilePlanner.bounds(tile)
 
-func _display(keys: Array, show_layer: bool) -> void:
-	for key in keys:
-		if _state.resident.has(key):
-			var node: Node3D = _state.resident[key]
-			node.visible = show_layer
-			node.process_mode = Node.PROCESS_MODE_INHERIT if show_layer else Node.PROCESS_MODE_DISABLED
-
-func _refresh_visibility() -> void:
-	for layer in _planner.layers.values():
-		var ready: bool = not layer.detail.is_empty()
-		for key in layer.detail:
-			if not _state.resident.has(key):
-				ready = false
-				break
-		_display(layer.base, not ready)
-		_display(layer.detail, ready)
-
-func _release(key: String) -> void:
-	_display([key], false)
-	_state.retire(key)
-
-# Hold references until Godot has removed the node. The last reference to
-# a merged tile can own thousands of nested CityGML attribute dictionaries.
-static func _hold_metadata(instance: Node, refs: Array) -> void:
-	for mi in instance.find_children("*", "MeshInstance3D", true, false):
-		for key in [&"city_objects", &"plateau_features", &"attributes"]:
-			if mi.has_meta(key):
-				refs.append(mi.get_meta(key))
-
-func _retire(all := false) -> int:
-	# Bound waiting metadata as well as the number of running workers.
-	var slots := parallel_disposals - _jobs.discard.size()
-	if not all and threaded_loading and slots <= 0:
-		return 0
-	var cost := 0
-	for entry in _state.retiring.values():
-		var instance: Node = entry.node.get_ref()
-		if not instance:
-			continue
-		if not all and cost and cost + entry.cost > unload_budget:
-			break
-		if not instance.is_queued_for_deletion():
-			if threaded_loading:
-				_hold_metadata(instance, entry.metadata)
-			instance.queue_free()
-		# A second step in the same frame still consumes these reservations.
-		cost += int(entry.cost)
-		slots -= 1
-		if not all and threaded_loading and slots <= 0:
-			break
-	return cost
-
 func clear_tiles() -> void:
 	_jobs.discard_ready(threaded_loading)
 	_state.retry()
 	_last_position = Vector3.INF
 	_planner.wanted.clear()
-	for key in _state.resident.keys():
-		_release(key)
-	_retire(true)
+	_planner.layers.clear()
+	_scene.release_unwanted(self, true)
 
 func usage() -> Dictionary:
 	return _state.usage()
@@ -424,7 +493,7 @@ func diagnostics() -> Dictionary:
 	result["requested"] = _planner.wanted.keys()
 	result["resident"] = _state.resident.keys()
 	result["errors"] = _state.failed.keys()
-	result["retries"] = _retries
+	result["retries"] = _scene.retries
 	result["discard_batches"] = _jobs.discard.size()
 	result["disposing"] = not _jobs.disposals.is_empty()
 	result["disposal_tasks"] = _jobs.disposals.size()
@@ -440,55 +509,15 @@ func step() -> void:
 	_service_workers()
 	if _dirty and _last_position.is_finite():
 		_plan(_last_position)
-	var leaving := []
-	for key in _state.resident:
-		if not _planner.wanted.has(key):
-			leaving.append(key)
-	# Start small merged subtrees first. Their large dictionaries can then
-	# be released while the main thread removes the node-heavy detail tiles.
-	if threaded_loading and leaving.size() > 1:
-		leaving.sort_custom(func(a, b):
-			return _state.resident[a].get_meta("plateau_cost") < _state.resident[b].get_meta("plateau_cost"))
-	for key in leaving:
-		_release(key)
-	var retiring := _retire()
-	_refresh_visibility()
+	var retiring := _scene.release_unwanted(self)
 	if threaded_loading:
 		_jobs.request(self, retiring)
 	else:
 		_jobs.ready.clear()
 	# A packed tile is indivisible. Avoid stacking large subtree deletion
 	# and instantiation in one frame, even when a reader finishes early.
-	if retiring >= LARGE_TILE_NODES:
-		return
-	for key in _planner.wanted:
-		if _jobs.pending.has(key) or (threaded_loading and not _jobs.ready.has(key)):
-			continue
-		if not _state.available(key):
-			continue
-		var tile: Dictionary = _planner.wanted[key]
-		if not _state.fits(tile.nodes, max_nodes, max_tiles):
-			return
-		var instance: Node3D
-		if threaded_loading:
-			instance = _instantiate(_jobs.ready[key])
-			_jobs.ready.erase(key)
-			# A threaded read can fail transiently when revisiting a recently unloaded scene.
-			if not instance and FileAccess.file_exists(tile_path(tile)):
-				_retries += 1
-				instance = instantiate_tile(tile)
-		else:
-			instance = instantiate_tile(tile)
-		if not instance:
-			_state.fail(tile, catalog.get("levels", false))
-			# Discard the incomplete layer as a unit on the next frame.
-			_dirty = true
-			return
-		_state.admit(key, instance, tile.nodes)
-		add_child(instance)
-		_refresh_visibility()
-		return
-
+	if retiring < LARGE_TILE_NODES:
+		_scene.integrate_next(self)
 func tile_path(tile: Dictionary) -> String:
 	return scene_file_path.get_base_dir().path_join(directory).path_join(tile.address + ".scn")
 
@@ -497,12 +526,4 @@ func instantiate_tile(tile: Dictionary) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
-	return _instantiate(packed)
-
-func _instantiate(packed: PackedScene) -> Node3D:
-	if not packed:
-		return null
-	var node := packed.instantiate() as Node3D
-	if node:
-		node.set_meta("plateau_transient_tile", true)
-	return node
+	return TileLifecycle.instantiate_scene(packed)
