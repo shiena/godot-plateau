@@ -9,6 +9,10 @@ const OUTPUT := "res://samples/street_walk/shinjuku.res"
 var surfaces: Array[SurfaceTool] = []
 var counts := [0, 0, 0, 0]
 var route_found := false
+var city_objects := {}
+var records := {}
+var landmarks := {}
+const FIELDS := ["gml:name", "xAL:LocalityName", "bldg:usage", "bldg:measuredheight", "bldg:storeysaboveground"]
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -47,6 +51,10 @@ func _init() -> void:
 		surfaces[i].commit(mesh)
 		mesh.surface_set_name(i, NAMES[i])
 	mesh.set_meta("avenue_id", AVENUE)
+	mesh.set_meta("city_objects", city_objects)
+	mesh.set_meta("plateau_features", records)
+	mesh.set_meta("landmarks", landmarks)
+	print("Street features=", records.size(), " landmarks=", landmarks.size())
 	var err := ResourceSaver.save(mesh, OUTPUT, ResourceSaver.FLAG_COMPRESS)
 	print("Shinjuku triangles=", counts, " saved=", err == OK)
 	quit(0 if err == OK else 1)
@@ -61,6 +69,10 @@ func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> voi
 	var features := part.get_features()
 	var seed_color := Color(float(hash(part.gml_id) % 251) / 250.0, 0, 0)
 	var ground := (local * part.mesh.get_aabb()).position.y
+	var feature_index := city_objects.size()
+	var included := false
+	var named := building and part.attributes.has("gml:name")
+	var footprint := PackedVector2Array()
 	# Align the avenue with local X. The 2D road layer has no elevation.
 	var frame := Transform3D(Basis(Vector3.UP, atan(0.198)), Vector3.ZERO)
 	frame = frame.translated_local(Vector3(0, -ground, -115))
@@ -86,7 +98,21 @@ func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> voi
 				var vertex := vertices[indices[face + j]]
 				if not building:
 					vertex.y = [0.0, 0.12, 0.16][surface]
+				if named:
+					footprint.append(Vector2(vertex.x, vertex.z))
+				surfaces[surface].set_uv2(Vector2(feature_index, -1))
 				surfaces[surface].set_smooth_group(-1)
 				surfaces[surface].set_color(seed_color)
 				surfaces[surface].add_vertex(vertex)
 			counts[surface] += 1
+			included = true
+	if not included:
+		return
+	city_objects[Vector2i(feature_index, -1)] = part.gml_id
+	var fields := {}
+	for key in FIELDS:
+		if part.attributes.has(key):
+			fields[key] = part.attributes[key]
+	records[part.gml_id] = {"attributes": fields, "city_object_type": part.city_object_type}
+	if named:
+		landmarks[part.gml_id] = Geometry2D.convex_hull(footprint)

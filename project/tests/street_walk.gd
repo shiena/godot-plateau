@@ -33,6 +33,30 @@ func _route(city: Node) -> bool:
 			return false
 	return city.route(0).is_equal_approx(city.route(city.HALF * 2))
 
+func _metadata(city: Node) -> bool:
+	var mi: MeshInstance3D = city.get_node("Shinjuku")
+	var ids: Dictionary = mi.get_meta("city_objects")
+	var records: Dictionary = mi.get_meta("plateau_features")
+	var landmarks: Dictionary = mi.mesh.get_meta("landmarks")
+	var road: String = mi.mesh.get_meta("avenue_id")
+	if records[road].attributes.get("gml:name") != "都道4号":
+		return false
+	var buildings := {}
+	var arrays := mi.mesh.surface_get_arrays(mi.mesh.surface_find_by_name("Buildings"))
+	for uv in arrays[Mesh.ARRAY_TEX_UV2]:
+		var id: String = ids.get(Vector2i(uv), "")
+		if not records.has(id):
+			return false
+		buildings[id] = true
+	var labels := []
+	for id in landmarks:
+		if not buildings.has(id) or landmarks[id].size() < 4:
+			return false
+		var fields: Dictionary = records[id].attributes
+		if fields.get("xAL:LocalityName") == "東京都新宿区西新宿二丁目":
+			labels.append(fields.get("gml:name"))
+	return labels.has("京王プラザホテル") and labels.has("新宿住友ビル") and labels.has("東京都庁第一本庁舎")
+
 func _gait(actor: Node3D) -> bool:
 	var surface: MeshInstance3D = actor.body
 	var floor_min := INF
@@ -76,7 +100,7 @@ func _run() -> void:
 	root.add_child(city)
 	await process_frame
 	city.set_process(false)
-	var ok := _route(city)
+	var ok := _metadata(city) and _route(city)
 	var actor: Node3D = city.get_node("Gobot")
 	var sophia: Node3D = city.get_node("Sophia")
 	ok = ok and city.actor == actor and actor.visible and not sophia.visible

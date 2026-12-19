@@ -36,6 +36,8 @@ var boom := 1.0
 var prior_msaa: Viewport.MSAA
 
 func _ready() -> void:
+	for key in ["city_objects", "plateau_features"]:
+		$Shinjuku.set_meta(key, $Shinjuku.mesh.get_meta(key))
 	prior_msaa = get_viewport().msaa_3d
 	if prior_msaa == Viewport.MSAA_DISABLED:
 		get_viewport().msaa_3d = Viewport.MSAA_4X
