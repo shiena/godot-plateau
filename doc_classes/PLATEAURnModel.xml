@@ -25,6 +25,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="merge_road_groups">
+			<return type="int" />
+			<description>
+				Merge continuous groups with matching lane directions, attributes and endpoints. Return the number of absorbed roads. The surviving road retains all contributing IDs through [method PLATEAURnRoadBase.get_gml_ids].
+			</description>
+		</method>
 		<method name="split_lanes_by_width">
 			<return type="int" />
 			<param index="0" name="width" type="float" />

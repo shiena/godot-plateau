@@ -9,6 +9,7 @@ func _init() -> void:
 	ok = split_lane() and ok
 	ok = split_by_width() and ok
 	ok = merge_walks() and ok
+	ok = merge_groups() and ok
 	print("road edit ok=", ok)
 	quit(0 if ok else 1)
 
@@ -127,3 +128,43 @@ func merge_walks() -> bool:
 	right.set_outside_way(way(Vector3(1, 2, 1), Vector3(2, 2, 1)))
 	ok = ok and not left.try_merge_neighbor(right) and not left.try_merge_neighbor(walk(2, 3))
 	return ok and not left.try_merge_neighbor(left) and left.get_outside_way() == before
+
+static func chain(with_fork := false) -> PLATEAURnModel:
+	var strips: Array[PLATEAUMeshData] = []
+	for i in 3:
+		strips.append(Roads.strip("piece%d" % i, Vector3.RIGHT * 10 * i, Vector3.RIGHT * 10 * (i + 1)))
+	if with_fork:
+		strips.append(Roads.strip("exit", Vector3.RIGHT * 30, Vector3.RIGHT * 40))
+		strips.append(Roads.strip("turn", Vector3.RIGHT * 30, Vector3(30, 0, 10)))
+	return PLATEAURnModel.create_from_mesh_data(strips)
+
+func merge_groups() -> bool:
+	var model := chain(true)
+	var roads := model.get_roads()
+	var first := roads[0]
+	var last := roads[2]
+	for i in 3:
+		roads[i].add_sidewalk(walk(i * 10, (i + 1) * 10))
+	var ok := model.split_lanes_by_width(2.0) == 5
+	roads[1].reverse()
+	ok = ok and model.merge_road_groups() == 2 and model.merge_road_groups() == 0
+	ok = ok and first.get_main_lane_count() == 2 and first.get_merged_side_way(false).calc_length() == 30
+	ok = ok and first.get_sidewalks().size() == 1 and first.get_sidewalks()[0].get_inside_way().calc_length() == 30
+	ok = ok and last.get_next() == null and model.get_road_count() == 3
+	var saved := reload_model(model)
+	var merged := saved.get_roads()[0]
+	var ids := PackedStringArray(["piece0", "piece1", "piece2"])
+	ok = ok and merged.get_gml_ids() == ids and merged.gml_id == "piece0"
+	ok = ok and merged.get_next() == saved.get_intersections()[0]
+	ok = ok and merged.get_main_lanes()[0].get_next_lanes().size() == 2
+	ok = ok and merged.get_main_lanes()[1].get_prev_lanes().size() == 2
+	for edge in saved.get_intersections()[0].get_edges():
+		ok = ok and edge.get_connected_lanes().size() == 1
+	var viewer := Display.new()
+	viewer.regenerate(saved)
+	ok = ok and viewer.get_surface(merged.id).get_meta("gml_ids") == ids
+	viewer.free()
+	var mismatch := Roads.sample(2)
+	mismatch.get_roads()[1].get_main_lanes()[0].set_attributes(PLATEAURnLane.LANE_ATTR_STRAIGHT)
+	var before := mismatch.serialize()
+	return ok and mismatch.merge_road_groups() == 0 and before == mismatch.serialize()

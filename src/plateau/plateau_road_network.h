@@ -547,6 +547,8 @@ public:
     PLATEAURnModel();
     ~PLATEAURnModel();
 
+    int merge_road_groups();
+
     int split_lanes_by_width(float width, bool rebuild_tracks = true);
 
     // Roads

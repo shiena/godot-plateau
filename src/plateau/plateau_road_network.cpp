@@ -1032,11 +1032,12 @@ bool PLATEAURnRoad::is_empty_road() const {
 }
 
 Ref<PLATEAURnWay> PLATEAURnRoad::get_merged_side_way(bool left) const {
-    TypedArray<PLATEAURnLane> lanes = left ? get_left_lanes() : get_right_lanes();
-    if (lanes.size() == 0) return Ref<PLATEAURnWay>();
-
-    Ref<PLATEAURnLane> outermost = lanes[left ? 0 : lanes.size() - 1];
-    return left ? outermost->get_left_way() : outermost->get_right_way();
+    if (main_lanes_.is_empty()) return {};
+    Ref<PLATEAURnLane> lane = main_lanes_[left ? 0 : main_lanes_.size() - 1];
+    if (lane.is_null()) return {};
+    const bool reversed = lane->get_is_reversed();
+    auto side = (left != reversed) ? lane->get_left_way() : lane->get_right_way();
+    return reversed && side.is_valid() ? side->reversed_way() : side;
 }
 
 void PLATEAURnRoad::reverse() {
@@ -1045,12 +1046,10 @@ void PLATEAURnRoad::reverse() {
     prev_ = next_;
     next_ = temp;
 
-    // Reverse all lanes
-    for (int i = 0; i < main_lanes_.size(); i++) {
-        Ref<PLATEAURnLane> lane = main_lanes_[i];
-        if (lane.is_valid()) {
-            lane->reverse();
-        }
+    // Changing the road axis keeps each lane's actual direction of travel.
+    for (int i = 0; i <= main_lanes_.size(); ++i) {
+        Ref<PLATEAURnLane> lane = i == main_lanes_.size() ? median_lane_ : Ref<PLATEAURnLane>(main_lanes_[i]);
+        if (lane.is_valid()) lane->set_is_reversed(!lane->get_is_reversed());
     }
 
     // Reverse lane order
@@ -1423,6 +1422,7 @@ int64_t PLATEAURnModel::allocate_id() {
 }
 
 void PLATEAURnModel::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
     ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("add_road", "road"), &PLATEAURnModel::add_road);
     ClassDB::bind_method(D_METHOD("remove_road", "road"), &PLATEAURnModel::remove_road);

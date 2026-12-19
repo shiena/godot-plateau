@@ -170,6 +170,135 @@ void add_edge_to(const Junction &junction, const Road &road, const Way &border) 
     junction->add_edge(edge);
 }
 
+Way side_in_direction(const Lane &lane, bool left, bool backwards) {
+    auto side = (left != backwards) ? lane->get_left_way() : lane->get_right_way();
+    return backwards && side.is_valid() ? side->reversed_way() : side;
+}
+
+bool append_side(PackedVector3Array &points, const Way &side) {
+    if (!valid_line(side)) return false;
+    if (!points.is_empty() && !coincident(points[points.size() - 1], end_point(side, false))) return false;
+    for (int i = points.is_empty() ? 0 : 1; i < side->get_point_count(); ++i) points.append(side->get_point(i));
+    return true;
+}
+
+Lane merge_lane(const Group &group, int index, const Way &shared_right) {
+    PackedVector3Array left, right;
+    Way start, finish;
+    int64_t attributes = 0;
+    bool reversed = false;
+    for (const auto &section : group) {
+        auto lane = index < 0 ? section.road->get_median_lane() : section.lane(index);
+        if (lane.is_null() || !lane->has_both_border()) return {};
+        const bool backwards = section.flipped != lane->get_is_reversed();
+        if (start.is_null()) {
+            start = road_border(lane, section.flipped);
+            attributes = lane->get_attributes();
+            reversed = backwards;
+        }
+        if (attributes != lane->get_attributes() ||
+                (backwards != reversed && section.road->get_main_lane_count() > 1 && index >= 0)) return {};
+        if (!append_side(left, side_in_direction(lane, true, backwards)) ||
+                !append_side(right, side_in_direction(lane, false, backwards))) return {};
+        finish = road_border(lane, !section.flipped);
+    }
+    Lane merged;
+    merged.instantiate();
+    auto inner = make_way(left);
+    if (shared_right.is_valid() && shared_right->get_point_count() == left.size()) {
+        bool same = true;
+        for (int i = 0; i < left.size(); ++i) same &= coincident(shared_right->get_point(i), left[i]);
+        if (same) inner = shared_right;
+    }
+    merged->set_left_way(inner);
+    merged->set_right_way(make_way(right));
+    merged->set_prev_border(oriented(start, left[0], right[0]));
+    merged->set_next_border(oriented(finish, left[left.size() - 1], right[right.size() - 1]));
+    merged->set_attributes(attributes);
+    if (reversed) merged->reverse();
+    return merged;
+}
+
+using Walk = Ref<PLATEAURnSideWalk>;
+
+void collect_walks(const Section &section, std::vector<Walk> &walks) {
+    auto source = section.road->get_sidewalks();
+    for (int i = 0; i < source.size(); ++i) {
+        Walk walk = source[i];
+        if (walk.is_null()) continue;
+        Walk copy;
+        copy.instantiate();
+        WalkOutline(*walk.ptr()).apply(*copy.ptr());
+        auto type = walk->get_lane_type();
+        if (section.flipped && type != SIDEWALK_UNDEFINED) {
+            type = type == SIDEWALK_LEFT_LANE ? SIDEWALK_RIGHT_LANE : SIDEWALK_LEFT_LANE;
+        }
+        copy->set_lane_type(type);
+        auto merged = std::any_of(walks.begin(), walks.end(), [&](const Walk &other) {
+            return other->try_merge_neighbor(copy);
+        });
+        if (!merged) walks.push_back(copy);
+    }
+}
+
+bool merge_group(const Group &group) {
+    if (group.size() < 2) return false;
+    const auto first = group.front().road;
+    const auto prev = group.front().neighbor(false), next = group.back().neighbor(true);
+    if (prev.is_valid() && prev == next) return false;
+    const int count = first->get_main_lane_count();
+    const bool has_median = first->get_median_lane().is_valid();
+    if (count < 1) return false;
+    for (const auto &section : group) {
+        if (section.road->get_main_lane_count() != count ||
+                section.road->get_median_lane().is_valid() != has_median) return false;
+    }
+    Lane median;
+    if (has_median) {
+        median = merge_lane(group, -1, {});
+        if (median.is_null()) return false;
+    }
+    Lanes lanes;
+    Way shared;
+    for (int i = 0; i < count; ++i) {
+        auto lane = merge_lane(group, i, shared);
+        if (lane.is_null()) return false;
+        shared = side_in_direction(lane, false, lane->get_is_reversed());
+        lanes.append(lane);
+    }
+    PackedStringArray ids;
+    std::vector<Walk> walks;
+    for (const auto &section : group) {
+        const auto sources = section.road->get_gml_ids();
+        for (int i = 0; i < sources.size(); ++i) {
+            const auto &id = sources[section.flipped ? sources.size() - i - 1 : i];
+            if (!ids.has(id)) ids.append(id);
+        }
+        collect_walks(section, walks);
+    }
+
+    // Publish only after every seam has been checked. The outer border lines
+    // stay alive, so custom intersection tracks remain valid.
+    first->set_gml_ids(ids);
+    first->set_prev(prev);
+    first->set_next(next);
+    first->set_median_lane(median);
+    auto old = first->get_main_lanes().duplicate();
+    for (int i = 0; i < count; ++i) first->remove_main_lane(old[i]);
+    for (int i = 0; i < count; ++i) first->add_main_lane(lanes[i]);
+    first->get_sidewalks().clear();
+    for (const auto &walk : walks) first->add_sidewalk(walk);
+    Junction junction = next;
+    if (junction.is_valid()) {
+        auto edges = junction->get_edges();
+        for (int i = 0; i < edges.size(); ++i) {
+            Edge edge = edges[i];
+            if (edge->get_road() == group.back().road) edge->set_road(first);
+        }
+    }
+    return true;
+}
+
 bool plan_split(const Group &group, float width, std::vector<Lanes> &plan) {
     const int count = group.front().road->get_main_lane_count();
     if (count < 1 || count > MAX_LANES) return false;
@@ -340,6 +469,21 @@ bool PLATEAURnSideWalk::try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other) 
         }
     }
     return false;
+}
+
+int PLATEAURnModel::merge_road_groups() {
+    int removed = 0;
+    for (const auto &group : road_groups(roads_)) {
+        if (!merge_group(group)) continue;
+        for (size_t i = 1; i < group.size(); ++i) {
+            auto road = group[i].road;
+            road->set_prev({});
+            road->set_next({});
+            remove_road(road);
+            ++removed;
+        }
+    }
+    return removed;
 }
 
 } // namespace godot
