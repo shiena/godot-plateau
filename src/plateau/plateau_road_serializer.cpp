@@ -54,6 +54,11 @@ Dictionary dict(Variant value) {
 Array list(Variant value) {
     return value.get_type() == Variant::ARRAY ? Array(value) : Array();
 }
+void restore_ids(const Ref<PLATEAURnRoadBase> &item, const Dictionary &data) {
+    Variant ids = data.get("gml_ids", {});
+    if (ids.get_type() == Variant::PACKED_STRING_ARRAY) item->set_gml_ids(ids);
+    else item->set_gml_id(data.get("gml_id", ""));
+}
 int64_t number(Variant value) {
     return value.get_type() == Variant::INT ? static_cast<int64_t>(value) : 0;
 }
@@ -69,6 +74,7 @@ Dictionary PLATEAURnModel::serialize() const {
         if (road.is_null()) continue;
         Dictionary data;
         data["gml_id"] = road->get_gml_id();
+        data["gml_ids"] = road->get_gml_ids();
         data["prev"] = road->get_prev().is_valid() ? road->get_prev()->get_id() : 0;
         data["next"] = road->get_next().is_valid() ? road->get_next()->get_id() : 0;
         data["sidewalks"] = writer.sidewalks(road->get_sidewalks());
@@ -95,6 +101,7 @@ Dictionary PLATEAURnModel::serialize() const {
         if (junction.is_null()) continue;
         Dictionary data;
         data["gml_id"] = junction->get_gml_id();
+        data["gml_ids"] = junction->get_gml_ids();
         Array rows;
         auto edges = junction->get_edges();
         for (int j = 0; j < edges.size(); ++j) {
@@ -202,7 +209,7 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
         Ref<PLATEAURnIntersection> junction;
         junction.instantiate();
         junction->set_id(id);
-        junction->set_gml_id(data.get("gml_id",""));
+        restore_ids(junction, data);
         model->intersections_.append(junction);
         nodes[id] = junction;
         model->next_id_ = MAX(model->next_id_, id+1);
@@ -243,7 +250,7 @@ Ref<PLATEAURnModel> PLATEAURnModel::deserialize(const Dictionary &data) {
         Ref<PLATEAURnRoad> road = nodes.get(id, {});
         if (road.is_null()) return;
         Dictionary data = dict(value);
-        road->set_gml_id(data.get("gml_id",""));
+        restore_ids(road, data);
         road->set_prev(nodes.get(number(data.get("prev",0)), {}));
         road->set_next(nodes.get(number(data.get("next",0)), {}));
         add_walks(road, list(data.get("sidewalks", {})));

@@ -151,4 +151,5 @@ func _publish(item: PLATEAURnRoadBase, geometry: PackedVector3Array, markings: P
 		_instances[item.id] = mi
 	mi.mesh = mesh
 	mi.set_meta("gml_id",item.gml_id)
+	mi.set_meta("gml_ids",item.get_gml_ids())
 	mi.set_meta("road_id",item.id)

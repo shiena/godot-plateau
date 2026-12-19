@@ -854,6 +854,7 @@ int64_t PLATEAURnRoadBase::get_id() const {
 }
 
 void PLATEAURnRoadBase::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_gml_ids"), &PLATEAURnRoadBase::get_gml_ids);
     ClassDB::bind_method(D_METHOD("set_gml_id", "id"), &PLATEAURnRoadBase::set_gml_id);
     ClassDB::bind_method(D_METHOD("get_gml_id"), &PLATEAURnRoadBase::get_gml_id);
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "gml_id"), "set_gml_id", "get_gml_id");
@@ -901,6 +902,7 @@ void PLATEAURnRoad::add_main_lane(const Ref<PLATEAURnLane> &lane) {
 void PLATEAURnRoad::remove_main_lane(const Ref<PLATEAURnLane> &lane) {
     int idx = main_lanes_.find(lane);
     if (idx >= 0) {
+        lane->set_parent_road({});
         main_lanes_.remove_at(idx);
     }
 }
@@ -914,8 +916,10 @@ int PLATEAURnRoad::get_main_lane_count() const {
 }
 
 void PLATEAURnRoad::set_median_lane(const Ref<PLATEAURnLane> &lane) {
+    if (median_lane_.is_valid()) median_lane_->set_parent_road({});
     median_lane_ = lane;
     if (lane.is_valid()) {
+        lane->set_parent_road(Ref<PLATEAURnRoad>(this));
         lane->set_attributes(lane->get_attributes() | LANE_ATTR_MEDIAN);
     }
 }
@@ -1038,6 +1042,7 @@ void PLATEAURnRoad::reverse() {
 }
 
 void PLATEAURnRoad::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("align_lane_borders"), &PLATEAURnRoad::align_lane_borders);
     ClassDB::bind_method(D_METHOD("set_prev", "prev"), &PLATEAURnRoad::set_prev);
     ClassDB::bind_method(D_METHOD("get_prev"), &PLATEAURnRoad::get_prev);
     ClassDB::bind_method(D_METHOD("set_next", "next"), &PLATEAURnRoad::set_next);

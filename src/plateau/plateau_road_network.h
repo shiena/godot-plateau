@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/curve3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 namespace godot {
@@ -380,8 +381,13 @@ public:
     // Get unique ID
     void set_id(int64_t id);
     int64_t get_id() const;
-    void set_gml_id(const String &id) { gml_id_ = id; }
-    String get_gml_id() const { return gml_id_; }
+    void set_gml_id(const String &id) {
+        gml_ids_.clear();
+        if (!id.is_empty()) gml_ids_.append(id);
+    }
+    String get_gml_id() const { return gml_ids_.is_empty() ? String() : gml_ids_[0]; }
+    PackedStringArray get_gml_ids() const { return gml_ids_; }
+    void set_gml_ids(const PackedStringArray &ids) { gml_ids_ = ids; }
 
     // Check if this is a road or intersection
     virtual bool is_road() const { return false; }
@@ -392,7 +398,7 @@ protected:
 
 private:
     int64_t id_;
-    String gml_id_;
+    PackedStringArray gml_ids_;
 };
 
 /**
@@ -404,6 +410,8 @@ class PLATEAURnRoad : public PLATEAURnRoadBase {
 public:
     PLATEAURnRoad();
     ~PLATEAURnRoad();
+
+    void align_lane_borders();
 
     bool is_road() const override { return true; }
 
