@@ -297,19 +297,13 @@ An editor tool for importing CityGML into your project and exporting to external
 
 #### Import to Project
 
-Import CityGML files as `.tscn` scenes into your Godot project.
+1. Click **Import CityGML...** in the PLATEAU dock and select a file.
+2. Set the coordinate system, granularity and LOD range in PLATEAU Converter.
+3. Choose **開いているシーンに追加** to add the model to the open scene. To create a separate scene, choose a folder and click **Import to Project**.
 
-- **Scene Structure**: Creates `PLATEAUInstancedCityModel` as root node
-- **Mesh Resources**: Saves meshes as separate `.res` files for better performance
-- **Texture Handling**: Copies textures from external PLATEAU dataset to project folder
-- **LOD Auto-Switch**: Optional distance-based LOD switching using `visibility_range`
+Single scenes use a `PLATEAUInstancedCityModel` root. The converter stores meshes with their textures in a new `meshes_*` folder and checks the saved scene before replacing the previous entry. Reimport the source CityGML to recover metadata missing from earlier imports.
 
-Usage:
-1. Click "Import GML..." to select a CityGML file
-2. Configure import options (LOD range, granularity, textures)
-3. Enable "LOD auto-switch" if you want distance-based LOD switching
-4. Click "Import to Project" and select output folder
-5. The scene is saved as `.tscn` with mesh resources in a `meshes/` subfolder
+Use `model.get_projected_center(zone, axes, scale)` for mesh origins. To change granularity, call `converter.convert(model, options, target)` with a loaded city model. The result includes the LOD hierarchy. Run `python run_godot_tests.py <godot-console-path>` from the repository root to test the extension.
 
 #### Export to File
 
