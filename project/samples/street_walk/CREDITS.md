@@ -1,14 +1,14 @@
 # Nishi-Shinjuku walk demo
 
-## Sophia
+## Gobot and Sophia
 
-The demo includes [Sophia by GDQuest](https://github.com/gdquest-demos/godot-4-3D-Characters/tree/e825f67326ee3b26fdd10becb04514548755a0fc/src/addons/gdquest_sophia). The PLATEAU add-on package excludes this directory.
+The demo includes GDQuest’s [Gobot](https://github.com/gdquest-demos/godot-4-3D-Characters/tree/e825f67326ee3b26fdd10becb04514548755a0fc/src/addons/gdquest_gobot) and [Sophia](https://github.com/gdquest-demos/godot-4-3D-Characters/tree/e825f67326ee3b26fdd10becb04514548755a0fc/src/addons/gdquest_sophia). The PLATEAU add-on package excludes this directory.
 
 - Copyright © 2023–present GDQuest
 - [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/)
-- [Original license notice](sophia/LICENSE)
+- [Original license notice](GDQuest-LICENSE)
 
-The demo uses the original `sophia.glb` with its embedded textures. Godot scales and poses the model at runtime. The demo adds a procedural walk cycle. The model, textures, and adapted character animation are for noncommercial use under CC BY-NC-SA 4.0. Keep the attribution and license when sharing them.
+The demo includes the original `gobot.glb` and `sophia.glb` files with embedded textures, plus Gobot’s open and closed eye textures. Godot scales both characters at runtime. The demo adjusts foot contact in Gobot’s walk cycle and animates Sophia procedurally. The models, textures, and adapted character animations are for noncommercial use under CC BY-NC-SA 4.0. Keep the attribution and license when sharing them.
 
 ## City geometry
 

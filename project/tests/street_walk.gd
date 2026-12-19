@@ -33,18 +33,7 @@ func _route(city: Node) -> bool:
 			return false
 	return city.route(0).is_equal_approx(city.route(city.HALF * 2))
 
-func _run() -> void:
-	if DisplayServer.get_name() == "headless":
-		push_error("The walk test needs a renderer to sample the animated mesh.")
-		quit(1)
-		return
-	var city = load(ENTRY).instantiate()
-	var before := root.msaa_3d
-	root.add_child(city)
-	await process_frame
-	city.set_process(false)
-	var ok := _route(city)
-	var actor = city.actor
+func _gait(actor: Node3D) -> bool:
 	var surface: MeshInstance3D = actor.body
 	var floor_min := INF
 	var floor_max := -INF
@@ -57,8 +46,44 @@ func _run() -> void:
 		var bottom: float = bounds.position.y * actor.scale.y + actor.sole_offset
 		floor_min = minf(floor_min, bottom)
 		floor_max = maxf(floor_max, bottom)
-	print("walk height=", max_height," sole bounds=",floor_min,"/",floor_max)
-	ok = ok and max_height > 1.55 and max_height < 1.75 and floor_min >= -0.025 and floor_max < 0.025
+	print(actor.name, " walk height=", max_height," sole bounds=",floor_min,"/",floor_max)
+	return max_height > 1.55 and max_height < 1.75 and floor_min >= -0.025 and floor_max < 0.025
+
+func _switch(city: Node, expected: Node3D) -> bool:
+	var distance: float = city.distance
+	var walking: bool = city.walking
+	var camera: Transform3D = city.camera.global_transform
+	var previous: Node3D = city.actor
+	var event := InputEventKey.new()
+	event.keycode = KEY_TAB
+	event.pressed = true
+	root.push_input(event)
+	event.pressed = false
+	root.push_input(event)
+	await RenderingServer.frame_post_draw
+	var pos: Vector3 = expected.global_position - Vector3.UP * expected.sole_offset
+	return (city.actor == expected and expected.is_visible_in_tree() and not previous.visible
+		and pos.is_equal_approx(city.route(distance)) and expected.rotation.y == previous.rotation.y
+		and city.camera.global_transform == camera and city.walking == walking and city.distance == distance)
+
+func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("The walk test needs a renderer to sample the animated mesh.")
+		quit(1)
+		return
+	var city = load(ENTRY).instantiate()
+	var before := root.msaa_3d
+	root.add_child(city)
+	await process_frame
+	city.set_process(false)
+	var ok := _route(city)
+	var actor: Node3D = city.get_node("Gobot")
+	var sophia: Node3D = city.get_node("Sophia")
+	ok = ok and city.actor == actor and actor.visible and not sophia.visible
+	ok = await _gait(actor) and ok
+	ok = await _switch(city, sophia) and ok
+	ok = await _gait(sophia) and ok
+	ok = await _switch(city, actor) and ok
 	var camera: Camera3D = city.camera
 	for d in [city.START, city.LENGTH - 1, city.LENGTH + city.HALF - 1]:
 		city.distance = d
@@ -85,12 +110,23 @@ func _run() -> void:
 	var stopped: float = city.distance
 	city._process(0.5)
 	ok = ok and city.distance == stopped
+	ok = await _switch(city, sophia) and ok
+	ok = await _switch(city, actor) and ok
+	ok = ok and actor.player.current_animation == "Idle"
 	_key(city, KEY_C)
 	city._process(2.0)
 	ok = ok and absf(angle_difference(city.orbit, 1.32)) < 0.05
 	_key(city, KEY_R)
 	ok = ok and city.walking and city.distance == city.START
+	ok = ok and actor.player.current_animation == "Walk"
 	city.free()
+	var alternate = load(ENTRY).instantiate()
+	alternate.character = alternate.Character.SOPHIA
+	root.add_child(alternate)
+	await RenderingServer.frame_post_draw
+	ok = ok and alternate.actor == alternate.get_node("Sophia") and not alternate.get_node("Gobot").visible
+	alternate.free()
+	await process_frame
 	ok = ok and root.msaa_3d == before
 	print("street walk ok=",ok)
 	quit(0 if ok else 1)

@@ -236,9 +236,9 @@ The `project/samples/` directory contains example scenes demonstrating SDK featu
 
 ### Walk through Nishi-Shinjuku
 
-Open [street_walk.tscn](project/samples/street_walk/street_walk.tscn) in Godot 4.8. Press **F6** to follow Sophia along a sidewalk in Tokyo. Press **C** to change views or **Space** to pause walking. The sample includes a converted city block and runs offline.
+Open [street_walk.tscn](project/samples/street_walk/street_walk.tscn) in Godot 4.8. Press **F6** to follow Gobot along a sidewalk in Tokyo. Press **Tab** to switch between Gobot and Sophia. Press **C** to change views or **Space** to pause walking. The sample includes a converted city block and runs offline.
 
-Only the demo includes GDQuest’s Sophia model, in `project/samples/street_walk/sophia/`. The add-on package excludes the character. The model and its textures use **CC BY-NC-SA 4.0 (noncommercial)**. See the [asset credits](project/samples/street_walk/CREDITS.md) and [demo guide in Japanese](docs/street-walk.ja.md).
+The demo includes GDQuest’s Gobot and Sophia models in `project/samples/street_walk/`. The add-on package excludes both characters. The models and their textures use **CC BY-NC-SA 4.0 (noncommercial)**. See the [asset credits](project/samples/street_walk/CREDITS.md) and [demo guide in Japanese](docs/street-walk.ja.md).
 
 ### Attributes Display Sample (`attributes_display_sample.tscn`)
 Demonstrates how to display CityObject attributes when clicking on buildings.

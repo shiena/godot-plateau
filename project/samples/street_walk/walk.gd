@@ -9,7 +9,17 @@ const HALF := LENGTH + PI * RADIUS
 const HEIGHT := 0.12
 const CENTER := -14.1
 const START := 241.0
-@onready var actor := $Sophia
+
+enum Character { GOBOT, SOPHIA }
+
+@export var character: Character = Character.GOBOT:
+	set(value):
+		character = value
+		if is_node_ready():
+			_select_character()
+			_update_actor(route(distance), 1.0)
+
+var actor: Node3D
 @onready var camera: Camera3D = $Camera3D
 var distance := START
 var orbit := 0.0
@@ -30,7 +40,13 @@ func _ready() -> void:
 	if prior_msaa == Viewport.MSAA_DISABLED:
 		get_viewport().msaa_3d = Viewport.MSAA_4X
 	orbit = 2.83
+	_select_character()
 	reset_view()
+
+func _select_character() -> void:
+	$Gobot.visible = character == Character.GOBOT
+	$Sophia.visible = character == Character.SOPHIA
+	actor = $Gobot if character == Character.GOBOT else $Sophia
 
 func _exit_tree() -> void:
 	get_viewport().msaa_3d = prior_msaa
@@ -64,12 +80,15 @@ func _process(delta: float) -> void:
 		orbit = lerp_angle(orbit, target, 1.0 - exp(-2.0 * delta))
 	_update_view(delta)
 
-func _update_view(dt: float) -> void:
-	var pos := route(distance)
+func _update_actor(pos: Vector3, dt: float) -> void:
 	var forward := (route(distance + 0.12) - route(distance - 0.12)).normalized()
 	actor.position = pos + Vector3.UP * actor.sole_offset
 	actor.rotation.y = atan2(forward.x, forward.z)
 	actor.stride(distance, walking, dt)
+
+func _update_view(dt: float) -> void:
+	var pos := route(distance)
+	_update_actor(pos, dt)
 	$ContactShadow.position = pos + Vector3.UP * 0.004
 	var ahead := (route(distance + 1.25) - pos).normalized()
 	heading = lerp_angle(heading, atan2(ahead.x, ahead.z), 1.0 - exp(-3.5 * dt))
@@ -97,6 +116,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		idle = 0.0
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_TAB:
+				character = Character.SOPHIA if character == Character.GOBOT else Character.GOBOT
+				get_viewport().set_input_as_handled()
 			KEY_SPACE:
 				walking = not walking
 			KEY_C:
