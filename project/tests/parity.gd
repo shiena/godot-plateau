@@ -8,7 +8,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var ok := await _server()
-	ok = ok and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
+	ok = ok and _adjust() and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -163,3 +163,29 @@ func _server() -> bool:
 	await process_frame
 	client.free()
 	return not downloaded.is_empty() and FileAccess.get_file_as_string(downloaded.path_join("udx/bldg/53392642_bldg_test.gml")) == "fixture"
+
+func _adjust() -> bool:
+	const Adjust = preload("res://addons/plateau/plateau_adjust.gd")
+	var parent := Node3D.new()
+	root.add_child(parent)
+	for i in 2:
+		var mi := MeshInstance3D.new()
+		mi.mesh = Roads.strip("road",Vector3.ZERO,Vector3.RIGHT*10).mesh
+		mi.position.z = 10*i
+		mi.set_meta("gml_id","road%d"%i)
+		mi.set_meta("city_object_type",PLATEAUMeshData.COT_Road)
+		mi.set_meta("attributes",{"road":{"class":str(i)}})
+		parent.add_child(mi)
+	var group := Adjust.regroup(parent.get_children(),parent.global_transform,2)
+	root.add_child(group)
+	var merged := group.get_child(0) as MeshInstance3D
+	var mat := StandardMaterial3D.new()
+	merged.mesh = Adjust.material_mesh(merged,mat,PLATEAUMeshData.COT_Road,"road/class","1")
+	var ok := merged.mesh.get_surface_count() == 2 and merged.mesh.surface_get_material(1) == mat
+	ok = ok and Adjust.Portable.get_gml_id_from_face(merged,2) == "road1"
+	var split := Adjust.regroup([merged],Transform3D.IDENTITY,1)
+	ok = ok and split.get_child_count() == 2 and split.get_child(1).get_meta("attributes").road["class"] == "1"
+	split.free()
+	group.free()
+	parent.free()
+	return ok

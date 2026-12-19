@@ -9,6 +9,7 @@ const RoadPanel = preload("plateau_road_panel.gd")
 var road_panel: RoadPanel
 const CONVERTER_DIALOG_SCRIPT := preload("res://addons/plateau/plateau_converter_dialog.gd")
 
+var adjust_dialog: AcceptDialog
 var dock_panel: Control
 var converter_dialog: AcceptDialog
 var file_dialog: FileDialog
@@ -34,6 +35,10 @@ func _enter_tree() -> void:
 	add_child(file_dialog)
 
 	# Add tool menu item
+	adjust_dialog = preload("plateau_adjust_dialog.gd").new()
+	adjust_dialog.setup(self)
+	add_child(adjust_dialog)
+	add_tool_menu_item("PLATEAU: Adjust Selection", func(): adjust_dialog.popup_centered())
 	add_tool_menu_item("PLATEAU Converter...", _on_converter_menu_pressed)
 	add_tool_menu_item("PLATEAU: Update Open Tile Runtime", _update_runtime)
 	add_tool_menu_item("PLATEAU: Rebuild Open Tile", _rebuild_tile)
@@ -43,6 +48,8 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	# Clean up
+	remove_tool_menu_item("PLATEAU: Adjust Selection")
+	adjust_dialog.queue_free()
 	remove_tool_menu_item("PLATEAU Converter...")
 	remove_tool_menu_item("PLATEAU: Edit Roads")
 	remove_control_from_bottom_panel(road_panel)

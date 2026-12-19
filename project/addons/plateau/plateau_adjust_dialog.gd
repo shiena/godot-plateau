@@ -1,0 +1,145 @@
+@tool
+extends AcceptDialog
+
+const Adjust = preload("plateau_adjust.gd")
+var plugin: EditorPlugin
+var box := VBoxContainer.new()
+var package := LineEdit.new()
+var lod := SpinBox.new()
+var mask := LineEdit.new()
+var attribute := LineEdit.new()
+var value := LineEdit.new()
+var color := ColorPickerButton.new()
+var material := EditorResourcePicker.new()
+var granularity := OptionButton.new()
+var status := Label.new()
+
+func row(controls: Array) -> void:
+	var line := HBoxContainer.new()
+	box.add_child(line)
+	for item in controls:
+		if item is String:
+			var label := Label.new()
+			label.text = item
+			line.add_child(label)
+		else:
+			item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.add_child(item)
+
+func button(title_text: String, action: Callable) -> Button:
+	var control := Button.new()
+	control.text = title_text
+	control.pressed.connect(action)
+	return control
+
+func setup(host: EditorPlugin) -> void:
+	plugin = host
+	title = "PLATEAU · Adjust selection"
+	min_size = Vector2i(590,350)
+	add_child(box)
+	package.placeholder_text = "bldg, tran…"
+	lod.min_value = -1
+	lod.value = -1
+	lod.max_value = 4
+	mask.placeholder_text = "Type bit mask"
+	row(["Package",package,"LOD (-1 all)",lod,mask])
+	row([button("Show meshes",visibility.bind(true)),button("Hide meshes",visibility.bind(false))])
+	attribute.placeholder_text = "Nested keys separated by /"
+	row(["Attribute",attribute,"Equals",value])
+	material.base_type = "Material"
+	color.color = Color("397da6")
+	row(["Material or color",material,color,button("Apply material",apply_material)])
+	for title_text in ["Atomic feature","Primary feature","Area"]:
+		granularity.add_item(title_text)
+	row(["Granularity",granularity,button("Create regrouped copy",regroup)])
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.text = "Select imported meshes or their parent. Empty filters include all features."
+	box.add_child(status)
+
+func selected() -> Array[MeshInstance3D]:
+	return Adjust.meshes(EditorInterface.get_selection().get_selected_nodes(),package.text.strip_edges(),int(lod.value))
+
+func visibility(show_mesh: bool) -> void:
+	var items := selected()
+	var changed := []
+	var bits := mask.text.to_int()
+	for mi in items:
+		var matches := not bits or (bits & Adjust.Portable.get_city_object_type(mi)) != 0
+		for data in mi.get_meta("plateau_features",{}).values():
+			matches = matches or (bits & int(data.get("city_object_type",0))) != 0
+		if matches:
+			changed.append(mi)
+	status.text = "%d matching meshes" % changed.size()
+	if changed.is_empty():
+		return
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU visibility", UndoRedo.MERGE_DISABLE, changed[0])
+	for mi in changed:
+		history.add_do_property(mi,"visible",show_mesh)
+		history.add_undo_property(mi,"visible",mi.visible)
+	history.commit_action()
+
+func chosen_material() -> Material:
+	if material.edited_resource:
+		return material.edited_resource
+	var fallback := StandardMaterial3D.new()
+	fallback.albedo_color = color.color
+	return fallback
+
+func apply_material() -> void:
+	var updates := {}
+	var mat := chosen_material()
+	for mi in selected():
+		var mesh := Adjust.material_mesh(mi,mat,mask.text.to_int(),attribute.text,value.text)
+		if mesh:
+			updates[mi] = mesh
+	replace_meshes(updates)
+
+func replace_meshes(updates: Dictionary) -> void:
+	status.text = "%d meshes changed" % updates.size()
+	if updates.is_empty():
+		return
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU mesh adjustment", UndoRedo.MERGE_DISABLE, updates.keys()[0])
+	for mi in updates:
+		history.add_do_property(mi,"mesh",updates[mi])
+		history.add_undo_property(mi,"mesh",mi.mesh)
+		history.add_do_property(mi,"material_override",null)
+		history.add_undo_property(mi,"material_override",mi.material_override)
+		for s in mi.mesh.get_surface_count():
+			if mi.get_surface_override_material(s):
+				if s < updates[mi].get_surface_count():
+					history.add_do_method(mi,"set_surface_override_material",s,null)
+				history.add_undo_method(mi,"set_surface_override_material",s,mi.get_surface_override_material(s))
+		for shape in mi.find_children("*","CollisionShape3D",true,false):
+			if shape.get_parent().get_parent() == mi and shape.shape is ConcavePolygonShape3D:
+				history.add_do_property(shape,"shape",updates[mi].create_trimesh_shape())
+				history.add_undo_property(shape,"shape",shape.shape)
+	history.commit_action()
+
+func regroup() -> void:
+	var root := EditorInterface.get_edited_scene_root() as Node3D
+	var items := selected()
+	if not root or items.is_empty():
+		status.text = "Select imported meshes in a 3D scene."
+		return
+	var branch := Adjust.regroup(items,root.global_transform,granularity.selected)
+	if not branch:
+		status.text = "Missing feature IDs or too many materials. Select a smaller area."
+		return
+	publish(root,branch,items)
+
+func publish(root: Node3D, branch: Node3D, items: Array) -> void:
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU derived model",UndoRedo.MERGE_DISABLE,root)
+	history.add_do_method(root,"add_child",branch,true)
+	history.add_do_reference(branch)
+	history.add_do_property(branch,"owner",root)
+	for child in branch.find_children("*","",true,false):
+		history.add_do_property(child,"owner",root)
+	history.add_undo_method(root,"remove_child",branch)
+	for mi in items:
+		history.add_do_property(mi,"visible",false)
+		history.add_undo_property(mi,"visible",mi.visible)
+	history.commit_action()
+	status.text = "Created a copy and hid %d source meshes." % items.size()
