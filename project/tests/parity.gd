@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _bend() and _profiles() and _tracks() and _history()
+	var ok := _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -76,3 +76,15 @@ func _bend() -> bool:
 	if not Paths.bend(road, [Vector3.LEFT*10,Vector3(-5,1,1),Vector3.ZERO]):
 		return false
 	return Paths.center(road).get_lerp_point(0.5).y > 0.9
+
+func _extend() -> bool:
+	const Extension = preload("res://addons/plateau/plateau_road_extend.gd")
+	for shape in 3:
+		var model := Roads.sample(1)
+		var id := Extension.extend(model, model.get_roads()[0], false, shape, 0.2, 16.0)
+		var saved := PLATEAURnModel.deserialize(model.serialize())
+		if not id or saved.get_road_count() != shape+2:
+			return false
+		if shape and saved.get_intersections()[0].get_tracks().size() != (shape+2)*(shape+1):
+			return false
+	return true

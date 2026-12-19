@@ -7,6 +7,7 @@ const Geometry = preload("plateau_road_geometry.gd")
 const Operations = preload("plateau_road_operations.gd")
 
 const Profile = preload("plateau_road_profile.gd")
+var extension := preload("plateau_road_extend.gd").new()
 var path_tools := preload("plateau_road_paths.gd").new()
 var section := HFlowContainer.new()
 var section_values := []
@@ -193,6 +194,7 @@ func _refresh_list(query: String) -> void:
 			results.select(index)
 
 func choose(id: int) -> void:
+	extension.cancel()
 	_cancel_drag()
 	if layer:
 		layer.select_item(id)
@@ -287,6 +289,9 @@ func viewport_input(camera: Camera3D, event: InputEvent) -> bool:
 		return false
 	if layer.get_parent() != EditorInterface.get_edited_scene_root():
 		return false
+	if extension.draft and event is InputEventKey and event.keycode == KEY_ESCAPE:
+		extension.cancel()
+		return true
 	if handles.index >= 0:
 		if event is InputEventMouseMotion:
 			handles.move(camera, event.position, layer)
@@ -516,6 +521,8 @@ func _setup_operations() -> void:
 	_button(section, "ApplySection", "Replace section", _operate.bind("Replace section"))
 	path_tools.setup(self)
 	tabs.add_child(path_tools)
+	extension.setup(self)
+	tabs.add_child(extension)
 
 func _sync_section(road: PLATEAURnRoad) -> void:
 	tabs.set_tab_disabled(section.get_index(), road == null)
