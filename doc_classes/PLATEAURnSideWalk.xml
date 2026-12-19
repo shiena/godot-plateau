@@ -33,13 +33,6 @@
 				Reverse start/end.
 			</description>
 		</method>
-		<method name="try_merge_neighbor" qualifiers="const">
-			<return type="bool" />
-			<param index="0" name="other" type="PLATEAURnSideWalk" />
-			<description>
-				Try to merge with neighbor sidewalk.
-			</description>
-		</method>
 	</methods>
 	<members>
 		<member name="outside_way" type="PLATEAURnWay" setter="set_outside_way" getter="get_outside_way">

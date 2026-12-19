@@ -108,35 +108,6 @@
 				Collect all intersection edges.
 			</description>
 		</method>
-		<method name="convert_road_to_intersection">
-			<return type="PLATEAURnIntersection" />
-			<param index="0" name="road" type="PLATEAURnRoad" />
-			<param index="1" name="build_tracks" type="bool" default="true" />
-			<description>
-				Convert a road to an intersection.
-			</description>
-		</method>
-		<method name="convert_intersection_to_road">
-			<return type="PLATEAURnRoad" />
-			<param index="0" name="intersection" type="PLATEAURnIntersection" />
-			<description>
-				Convert an intersection to a road.
-			</description>
-		</method>
-		<method name="merge_road_groups">
-			<return type="void" />
-			<description>
-				Merge connected road groups.
-			</description>
-		</method>
-		<method name="split_lanes_by_width">
-			<return type="void" />
-			<param index="0" name="width" type="float" />
-			<param index="1" name="rebuild_tracks" type="bool" default="true" />
-			<description>
-				Split lanes wider than specified width.
-			</description>
-		</method>
 		<method name="check" qualifiers="const">
 			<return type="bool" />
 			<description>

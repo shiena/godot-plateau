@@ -75,13 +75,6 @@
 				Reverse lane direction.
 			</description>
 		</method>
-		<method name="split" qualifiers="const">
-			<return type="PLATEAURnLane[]" />
-			<param index="0" name="split_num" type="int" />
-			<description>
-				Split into multiple lanes.
-			</description>
-		</method>
 	</methods>
 	<members>
 		<member name="parent_road" type="PLATEAURnRoad" setter="set_parent_road" getter="get_parent_road">

@@ -709,12 +709,6 @@ void PLATEAURnLane::reverse() {
     next_border_ = temp;
 }
 
-TypedArray<PLATEAURnLane> PLATEAURnLane::split(int split_num) const {
-    TypedArray<PLATEAURnLane> result;
-    // Implementation would split lane into multiple lanes
-    return result;
-}
-
 void PLATEAURnLane::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_parent_road", "road"), &PLATEAURnLane::set_parent_road);
     ClassDB::bind_method(D_METHOD("get_parent_road"), &PLATEAURnLane::get_parent_road);
@@ -741,7 +735,6 @@ void PLATEAURnLane::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_prev_lanes"), &PLATEAURnLane::get_prev_lanes);
     ClassDB::bind_method(D_METHOD("get_next_lanes"), &PLATEAURnLane::get_next_lanes);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnLane::reverse);
-    ClassDB::bind_method(D_METHOD("split", "split_num"), &PLATEAURnLane::split);
 
     BIND_ENUM_CONSTANT(LANE_ATTR_NONE);
     BIND_ENUM_CONSTANT(LANE_ATTR_LEFT_TURN);
@@ -820,11 +813,6 @@ void PLATEAURnSideWalk::reverse() {
     end_edge_way_ = temp;
 }
 
-bool PLATEAURnSideWalk::try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other) {
-    // Implementation would merge adjacent sidewalks
-    return false;
-}
-
 void PLATEAURnSideWalk::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_outside_way", "way"), &PLATEAURnSideWalk::set_outside_way);
     ClassDB::bind_method(D_METHOD("get_outside_way"), &PLATEAURnSideWalk::get_outside_way);
@@ -840,7 +828,6 @@ void PLATEAURnSideWalk::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_all_way_valid"), &PLATEAURnSideWalk::is_all_way_valid);
     ClassDB::bind_method(D_METHOD("align"), &PLATEAURnSideWalk::align);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnSideWalk::reverse);
-    ClassDB::bind_method(D_METHOD("try_merge_neighbor", "other"), &PLATEAURnSideWalk::try_merge_neighbor);
 
     BIND_ENUM_CONSTANT(SIDEWALK_UNDEFINED);
     BIND_ENUM_CONSTANT(SIDEWALK_LEFT_LANE);
@@ -1050,10 +1037,6 @@ void PLATEAURnRoad::reverse() {
     main_lanes_ = reversed;
 }
 
-void PLATEAURnRoad::align_lane_borders() {
-    // Implementation would align border directions
-}
-
 void PLATEAURnRoad::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_prev", "prev"), &PLATEAURnRoad::set_prev);
     ClassDB::bind_method(D_METHOD("get_prev"), &PLATEAURnRoad::get_prev);
@@ -1079,7 +1062,6 @@ void PLATEAURnRoad::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_empty_road"), &PLATEAURnRoad::is_empty_road);
     ClassDB::bind_method(D_METHOD("get_merged_side_way", "left"), &PLATEAURnRoad::get_merged_side_way);
     ClassDB::bind_method(D_METHOD("reverse"), &PLATEAURnRoad::reverse);
-    ClassDB::bind_method(D_METHOD("align_lane_borders"), &PLATEAURnRoad::align_lane_borders);
 }
 
 // ============================================================================
@@ -1352,24 +1334,6 @@ TypedArray<PLATEAURnIntersectionEdge> PLATEAURnModel::collect_all_edges() const 
     return result;
 }
 
-Ref<PLATEAURnIntersection> PLATEAURnModel::convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks) {
-    // Implementation would convert a road segment to an intersection
-    return Ref<PLATEAURnIntersection>();
-}
-
-Ref<PLATEAURnRoad> PLATEAURnModel::convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection) {
-    // Implementation would convert an intersection to a road
-    return Ref<PLATEAURnRoad>();
-}
-
-void PLATEAURnModel::merge_road_groups() {
-    // Implementation would merge consecutive roads
-}
-
-void PLATEAURnModel::split_lanes_by_width(float width, bool rebuild_tracks) {
-    // Implementation would split lanes wider than specified width
-}
-
 bool PLATEAURnModel::check() const {
     // Validate the network
     for (int i = 0; i < roads_.size(); i++) {
@@ -1447,10 +1411,6 @@ void PLATEAURnModel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("collect_all_lanes"), &PLATEAURnModel::collect_all_lanes);
     ClassDB::bind_method(D_METHOD("collect_all_ways"), &PLATEAURnModel::collect_all_ways);
     ClassDB::bind_method(D_METHOD("collect_all_edges"), &PLATEAURnModel::collect_all_edges);
-    ClassDB::bind_method(D_METHOD("convert_road_to_intersection", "road", "build_tracks"), &PLATEAURnModel::convert_road_to_intersection, DEFVAL(true));
-    ClassDB::bind_method(D_METHOD("convert_intersection_to_road", "intersection"), &PLATEAURnModel::convert_intersection_to_road);
-    ClassDB::bind_method(D_METHOD("merge_road_groups"), &PLATEAURnModel::merge_road_groups);
-    ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("check"), &PLATEAURnModel::check);
     ClassDB::bind_static_method("PLATEAURnModel", D_METHOD("create_from_mesh_data", "mesh_data_array"), &PLATEAURnModel::create_from_mesh_data);
     ClassDB::bind_method(D_METHOD("generate_mesh"), &PLATEAURnModel::generate_mesh);

@@ -309,9 +309,6 @@ public:
     // Reverse direction
     void reverse();
 
-    // Split into multiple lanes
-    TypedArray<PLATEAURnLane> split(int split_num) const;
-
 protected:
     static void _bind_methods();
 
@@ -358,9 +355,6 @@ public:
 
     // Reverse start/end
     void reverse();
-
-    // Try merge with neighbor sidewalk
-    bool try_merge_neighbor(const Ref<PLATEAURnSideWalk> &other);
 
 protected:
     static void _bind_methods();
@@ -453,9 +447,6 @@ public:
 
     // Reverse prev/next and all lanes
     void reverse();
-
-    // Align lane border directions
-    void align_lane_borders();
 
 protected:
     static void _bind_methods();
@@ -568,16 +559,6 @@ public:
     TypedArray<PLATEAURnLane> collect_all_lanes() const;
     TypedArray<PLATEAURnWay> collect_all_ways() const;
     TypedArray<PLATEAURnIntersectionEdge> collect_all_edges() const;
-
-    // Conversion
-    Ref<PLATEAURnIntersection> convert_road_to_intersection(const Ref<PLATEAURnRoad> &road, bool build_tracks = true);
-    Ref<PLATEAURnRoad> convert_intersection_to_road(const Ref<PLATEAURnIntersection> &intersection);
-
-    // Merge road groups
-    void merge_road_groups();
-
-    // Split lanes by width
-    void split_lanes_by_width(float width, bool rebuild_tracks = true);
 
     // Validation
     bool check() const;

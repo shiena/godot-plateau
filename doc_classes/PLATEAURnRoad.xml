@@ -121,12 +121,6 @@
 				Reverse prev/next and all lanes.
 			</description>
 		</method>
-		<method name="align_lane_borders">
-			<return type="void" />
-			<description>
-				Align lane border directions.
-			</description>
-		</method>
 	</methods>
 	<members>
 		<member name="prev" type="PLATEAURnRoadBase" setter="set_prev" getter="get_prev">
