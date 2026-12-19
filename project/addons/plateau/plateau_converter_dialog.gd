@@ -271,6 +271,19 @@ static func create_dialog() -> AcceptDialog:
 	input_info_label.text = ""
 	input_info_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	input_section.add_child(input_info_label)
+	var server_button := CheckBox.new()
+	server_button.text = "Download from PLATEAU server"
+	input_section.add_child(server_button)
+	var server := preload("plateau_server.gd").new()
+	server.setup()
+	server.hide()
+	input_section.add_child(server)
+	server_button.toggled.connect(server.set_visible)
+	server.ready_folder.connect(func(folder):
+		source_radio_dataset.button_pressed = true
+		input_path.text = folder
+		_update_dataset_info(dialog, folder))
+
 
 	# === Package Filter Section (for dataset mode) ===
 	var filter_section = _create_section("Package Filter", options_vbox)
@@ -288,6 +301,40 @@ static func create_dialog() -> AcceptDialog:
 		check.set_meta("package_flag", pkg_info[1])
 		check.toggled.connect(func(_pressed): _on_package_filter_changed(dialog))
 		filter_container.add_child(check)
+	var overrides := HFlowContainer.new()
+	overrides.name = "PackageOptions"
+	filter_section.add_child(overrides)
+	var code := LineEdit.new()
+	code.placeholder_text = "bldg, tran…"
+	code.custom_minimum_size.x = 112
+	overrides.add_child(code)
+	var low := SpinBox.new()
+	var high := SpinBox.new()
+	for field in [low,high]:
+		field.max_value = 4
+		field.prefix = "LOD"
+		overrides.add_child(field)
+	high.value = 3
+	var texture := CheckBox.new()
+	texture.text = "Textures"
+	overrides.add_child(texture)
+	var apply := Button.new()
+	apply.text = "Set package"
+	overrides.add_child(apply)
+	var rules := Label.new()
+	filter_section.add_child(rules)
+	dialog.set_meta("package_options", {})
+	apply.pressed.connect(func():
+		var key := code.text.strip_edges().to_lower()
+		var table: Dictionary = dialog.get_meta("package_options")
+		if key.is_empty():
+			table.clear()
+		elif key.is_valid_identifier() and low.value <= high.value:
+			table[key] = [int(low.value), int(high.value), texture.button_pressed]
+		rules.text = str(table) if not table.is_empty() else ""
+	)
+	apply.tooltip_text = "Use the package abbreviation from the GML filename. Leave it empty to reset all rules."
+
 
 	# === Mesh Code Filter Section (for dataset mode) ===
 	var mesh_filter_section = _create_section("Mesh Code Filter (地域)", options_vbox)
@@ -325,6 +372,8 @@ static func create_dialog() -> AcceptDialog:
 	mesh_grid.name = "MeshCodeGrid"
 	mesh_grid.columns = 4
 	mesh_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var area := preload("plateau_area_map.gd").new()
+	area.setup(mesh_filter_section, mesh_grid)
 	mesh_scroll.add_child(mesh_grid)
 
 	# Connect mesh code buttons
@@ -957,7 +1006,9 @@ static func _update_mesh_code_grid(dialog: AcceptDialog, source, package_flags: 
 		return
 
 	for child in mesh_grid.get_children():
+		mesh_grid.remove_child(child)
 		child.queue_free()
+	dialog.find_child("AreaMap",true,false).rebuild()
 
 	# 選択されたパッケージに対応するGMLファイルからメッシュコードを抽出
 	var gml_files = source.get_gml_files(package_flags)
@@ -980,25 +1031,15 @@ static func _update_mesh_code_grid(dialog: AcceptDialog, source, package_flags: 
 	if deselect_btn:
 		deselect_btn.disabled = false
 
-	var max_display = 100
-	var displayed = 0
-
 	for mesh_code in mesh_codes:
-		if displayed >= max_display:
-			break
-
 		var check = CheckBox.new()
 		check.text = mesh_code
 		check.button_pressed = true
 		check.set_meta("mesh_code", mesh_code)
 		check.toggled.connect(func(_pressed): _update_mesh_info_label(dialog))
 		mesh_grid.add_child(check)
-		displayed += 1
-
+	dialog.find_child("AreaMap",true,false).rebuild()
 	_update_mesh_info_label(dialog)
-
-	if mesh_codes.size() > max_display and mesh_info_label:
-		mesh_info_label.text += " (showing first %d of %d)" % [max_display, mesh_codes.size()]
 
 
 static func _update_mesh_info_label(dialog: AcceptDialog) -> void:
@@ -1232,7 +1273,7 @@ static func _do_export(
 			var mesh_data = _extract_meshes_from_gml(
 				gml_path, zone_id, coordinate_system, transform_type, granularity,
 				lod_min, lod_max, highest_lod_only, export_textures, texture_packing,
-				texture_resolution
+				texture_resolution, dialog.get_meta("package_options", {})
 			)
 
 			if mesh_data.is_empty():
@@ -1295,7 +1336,7 @@ static func _do_export(
 			var mesh_data = _extract_meshes_from_gml(
 				gml_path, zone_id, coordinate_system, transform_type, granularity,
 				lod_min, lod_max, highest_lod_only, export_textures, texture_packing,
-				texture_resolution
+				texture_resolution, dialog.get_meta("package_options", {})
 			)
 
 			for md in mesh_data:
@@ -1345,7 +1386,7 @@ static func _extract_meshes_from_gml(
 	highest_lod_only: bool,
 	export_textures: bool,
 	texture_packing: bool,
-	texture_resolution: int
+	texture_resolution: int, package_options := {}
 ) -> Array:
 
 	var result: Array = []
@@ -1370,6 +1411,7 @@ static func _extract_meshes_from_gml(
 	options.unit_scale = 1.0  # メートル単位
 	options.texture_packing_resolution = texture_resolution
 
+	preload("plateau_tile_writer.gd").apply_options(options, gml_path, package_options, [lod_min,lod_max,export_textures])
 	var extracted = city_model.extract_meshes(options)
 
 	var all_meshes: Array = []
@@ -1609,6 +1651,7 @@ static func _do_import(
 	var collision: CheckBox = dialog.find_child("TileCollisions", true, false)
 	if not attach and dialog.find_child("TileOutput", true, false).button_pressed:
 		var writer := preload("plateau_tile_writer.gd").new()
+		writer.package_options = dialog.get_meta("package_options", {})
 		writer.local_origin = transform_type == 0
 		writer.levels = lod_auto_switch
 		writer.near_distance = lod2_distance
@@ -1656,7 +1699,7 @@ static func _do_import(
 
 	var entry_path := String(output_base).path_join(scene_name + ".tscn")
 	var status := _build_import(root, gml_paths, options, transform_type == 0,
-			"" if attach else entry_path, progress_bar, progress_label, collision != null and collision.button_pressed)
+			"" if attach else entry_path, progress_bar, progress_label, collision != null and collision.button_pressed, dialog.get_meta("package_options", {}))
 	if status == OK and attach:
 		var editor := Engine.get_singleton("EditorInterface")
 		var target: Node = editor.get_edited_scene_root() if editor else null
@@ -1681,7 +1724,8 @@ static func _do_import(
 ## Publish only after the complete hierarchy and all external resources reopen.
 static func _build_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 		options: PLATEAUMeshExtractOptions, local: bool, entry: String,
-		bar: ProgressBar, label: Label, collision: bool) -> Error:
+		bar: ProgressBar, label: Label, collision: bool, package_options := {}) -> Error:
+	var defaults := [options.min_lod,options.max_lod,options.export_appearance]
 	var err := OK
 	var folder := ""
 	if not entry.is_empty():
@@ -1705,6 +1749,7 @@ static func _build_import(root: PLATEAUInstancedCityModel, paths: Array[String],
 			options.reference_point = model.get_projected_center(geo.zone_id, geo.coordinate_system, geo.unit_scale)
 			root.set_reference_point(options.reference_point)
 			geo = root.get_geo_reference()
+		preload("plateau_tile_writer.gd").apply_options(options, path, package_options, defaults)
 		var data := model.extract_meshes(options)
 		if data.is_empty():
 			return ERR_FILE_MISSING_DEPENDENCIES

@@ -7,6 +7,16 @@ const Portable = preload("plateau_portable.gd")
 
 signal progress(completed: int, total: int, source: String)
 
+var package_options := {}
+var defaults := []
+
+static func apply_options(options: PLATEAUMeshExtractOptions, path: String, rules: Dictionary, fallback: Array) -> void:
+	var key := path.get_file().get_slice("_",1)
+	var values: Array = rules.get(key,fallback)
+	options.min_lod = values[0]
+	options.max_lod = values[1]
+	options.export_appearance = values[2]
+
 var tile_budget := 2000
 var collision := false
 var compress_opaque := false
@@ -124,6 +134,9 @@ func _check_entry(path: String) -> bool:
 	return valid
 
 func _convert_file(path: String, file_index: int, options: PLATEAUMeshExtractOptions) -> Error:
+	if file_index == 0:
+		defaults = [options.min_lod,options.max_lod,options.export_appearance]
+	apply_options(options,path,package_options,defaults)
 	var model := PLATEAUCityModel.new()
 	model.log_level = PLATEAUCityModel.LOG_LEVEL_NONE
 	if not model.load(ProjectSettings.globalize_path(path)):

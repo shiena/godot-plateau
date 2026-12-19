@@ -7,7 +7,8 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
+	var ok := await _server()
+	ok = ok and _map() and _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -102,3 +103,63 @@ func _export() -> bool:
 	node.free()
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://roadnetwork_track.geojson"))
 	return ok and data.features.size() == 6 and exporter.tables.lane.size() == 6 and exporter.tables.node[0].geometry.coordinates[0] > 139
+
+func _map() -> bool:
+	const Converter = preload("res://addons/plateau/plateau_converter_dialog.gd")
+	var dialog := Converter.create_dialog()
+	var grid: GridContainer = dialog.find_child("MeshCodeGrid",true,false)
+	var area = dialog.find_child("AreaMap",true,false)
+	for code in ["53392642", "53392643"]:
+		var item := CheckBox.new()
+		item.text = code
+		grid.add_child(item)
+	area.size = Vector2(400,200)
+	area.rebuild()
+	area.select(Rect2(10,10,100,100),true)
+	var ok: bool = grid.get_child(0).button_pressed and not grid.get_child(1).button_pressed
+	area.filter("53392643")
+	ok = ok and not grid.get_child(0).visible
+	dialog.free()
+	return ok
+
+var downloaded := ""
+
+func _serve(mock: TCPServer, base: String) -> void:
+	var deadline := Time.get_ticks_msec()+6000
+	while mock.is_listening() and Time.get_ticks_msec() < deadline:
+		await process_frame
+		if not mock.is_connection_available():
+			continue
+		var peer := mock.take_connection()
+		var request := ""
+		while not "\r\n\r\n" in request and Time.get_ticks_msec() < deadline:
+			await process_frame
+			peer.poll()
+			request += peer.get_string(peer.get_available_bytes()) if peer.get_available_bytes() else ""
+		var body := "fixture"
+		if "GET /sdk/datasets " in request:
+			body = JSON.stringify({"data":[{"title":"Tokyo","data":[{"id":"city","title":"City"}]}]})
+		elif "/files " in request:
+			body = JSON.stringify({"bldg":[{"code":"53392642","url":base+"/53392642_bldg_test.gml"}]})
+		peer.put_data(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % [body.length(),body]).to_utf8_buffer())
+		peer.disconnect_from_host()
+
+func _server() -> bool:
+	var mock := TCPServer.new()
+	if mock.listen(0,"127.0.0.1") != OK:
+		return false
+	var client := preload("res://addons/plateau/plateau_server.gd").new()
+	client.setup()
+	root.add_child(client)
+	client.request.timeout = 4
+	client.endpoint.text = "http://127.0.0.1:%d" % mock.get_local_port()
+	_serve(mock,client.endpoint.text)
+	client.ready_folder.connect(func(path): downloaded = path)
+	await client.fetch()
+	if client.files.item_count:
+		client.files.select(0)
+		await client.download_selected()
+	mock.stop()
+	await process_frame
+	client.free()
+	return not downloaded.is_empty() and FileAccess.get_file_as_string(downloaded.path_join("udx/bldg/53392642_bldg_test.gml")) == "fixture"
