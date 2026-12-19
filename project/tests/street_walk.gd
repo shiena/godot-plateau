@@ -1,4 +1,4 @@
-## Requires samples/street_walk and addons/plateau/highlight, but no native SDK.
+## Requires the walk sample plus the highlight and localization folders from the add-on.
 extends SceneTree
 
 const ENTRY := "res://samples/street_walk/street_walk.tscn"
@@ -180,6 +180,29 @@ func _panel(city: Node) -> bool:
 	var ok: bool = panel.title.text == "京王プラザホテル" and panel.address.text == "東京都新宿区西新宿二丁目"
 	ok = ok and panel.details.text.contains("地上47階") and panel.details.text.contains("143.9 m")
 	var hotel: String = highlight.selected_id
+	var original := root.size
+	root.size = Vector2i(640, 360)
+	city.set_language("en")
+	ok = ok and panel.title.text == "Keio Plaza Hotel Tokyo" and panel.details.text.contains("Accommodation")
+	ok = ok and panel.address.text == "Nishi-Shinjuku 2-chome, Shinjuku, Tokyo"
+	ok = ok and panel.details.text.contains("47 floors") and panel.details.text.contains("Height 143.9 m")
+	var landmarks: Dictionary = source.mesh.get_meta("landmarks")
+	ok = ok and landmarks.size() == 8
+	for id in landmarks:
+		var fields: Dictionary = records[id].attributes
+		panel.present(source, highlight, id, 0.0, true)
+		for frame in 3:
+			await RenderingServer.frame_post_draw
+		ok = ok and highlight.selected_id == id and panel.title.text != fields["gml:name"]
+		ok = ok and panel.address.text.begins_with("Nishi-Shinjuku ") and not panel.details.text.contains(fields["bldg:usage"])
+		ok = ok and panel.details.text.contains("floors") and panel.details.text.contains("Height")
+		ok = ok and root.get_visible_rect().encloses(panel.get_global_rect())
+		for label in [panel.title, panel.address, panel.details]:
+			ok = ok and panel.get_global_rect().grow(1).encloses(label.get_global_rect())
+	print("English landmark labels=", landmarks.size(), " ok=", ok)
+	root.size = original
+	panel.present(source, highlight, hotel, 0.0, true)
+	city.set_language("ja")
 	var office := ""
 	for id in records:
 		if records[id].attributes.get("gml:name") == "新宿住友ビル":
@@ -187,6 +210,10 @@ func _panel(city: Node) -> bool:
 	panel.present(source, highlight, office, 0.13)
 	ok = ok and highlight.selected_id == hotel and panel.title.text == "京王プラザホテル"
 	ok = ok and is_equal_approx(panel.modulate.a, 0.5) and panel.modulate.a == highlight.opacity
+	city.set_language("en")
+	ok = ok and panel.title.text == "Keio Plaza Hotel Tokyo" and highlight.selected_id == hotel
+	ok = ok and is_equal_approx(panel.modulate.a, 0.5) and panel.modulate.a == highlight.opacity
+	city.set_language("ja")
 	panel.present(source, highlight, office, 0.14)
 	ok = ok and highlight.selected_id == office and panel.title.text == "新宿住友ビル"
 	ok = ok and panel.modulate.a == 0 and highlight.opacity == 0

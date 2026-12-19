@@ -38,18 +38,21 @@
 
 初期視点でそのまま歩くと、京王プラザホテル、新宿ＮＳビル、東京都庁第一本庁舎、新宿住友ビルの順に案内し、再び京王プラザホテルに戻ります。表示する値は2023年度のCityGMLの属性です。高さは `bldg:measuredHeight` を使うため、簡略化されたLOD1の屋根の高さと異なる場合があります。町名は建物の住所から取得します。日本語の表示にはOSの日本語フォントを使います。
 
+建物名と町名の英訳は[デモ専用の辞書](../project/samples/street_walk/places.csv)に収録しています。建物名はGML ID、町名は住所の原文で検索します。都庁の英語表記は[東京都の庁舎案内](https://www.english.metro.tokyo.lg.jp/w/000-101-000543)、新宿住友ビルは[住友不動産の英語案内](https://www.sumitomo-rd.co.jp/en/service/retail_facilities.html)を参照しました。用途には[SDKのコード別の翻訳辞書](localization.ja.md)を使います。訳がない場合は元の表記を表示します。
+
 [SDKの属性とハイライトの使い方](landmarks.ja.md)には、結合したメッシュをGML IDで選択する例があります。
 
 ## 同梱素材と利用条件
 
 **両キャラクターのモデルと画像は非商用向けです。** [GDQuestのGobotとSophia](https://github.com/gdquest-demos/godot-4-3D-Characters/tree/e825f67326ee3b26fdd10becb04514548755a0fc/src/addons)と[ライセンス](../project/samples/street_walk/GDQuest-LICENSE)をデモ内の `samples/street_walk/` に同梱しています。アドオンの `addons/plateau/` と配布用ZIPには含まれません。モデルと画像には[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ja)が適用されます。デモの素材を別のプロジェクトに持ち込む前に、[出典と利用条件](../project/samples/street_walk/CREDITS.md)を確認してください。
 
-別のGodot 4.8プロジェクトでデモを試すには、以下の2つのフォルダーをコピーします。ネイティブ拡張やCityGMLは不要です。
+別のGodot 4.8プロジェクトでデモを試すには、以下の3つのフォルダーをコピーします。ネイティブ拡張やCityGMLは不要です。
 
 | コピー元 | コピー先 |
 | --- | --- |
 | `project/samples/street_walk/` | `res://samples/street_walk/` |
 | `project/addons/plateau/highlight/` | `res://addons/plateau/highlight/` |
+| `project/addons/plateau/localization/` | `res://addons/plateau/localization/` |
 
 ## 街区と歩行の設定
 

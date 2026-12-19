@@ -10,6 +10,7 @@ const VIEWS := [2.83, 1.32, 0.0]
 const DEFAULT_ZOOM := 3.95
 const DEFAULT_PITCH := 0.10
 const Landmarks = preload("res://samples/street_walk/landmarks.gd")
+const Localizer = preload("res://addons/plateau/localization/plateau_localization.gd")
 
 enum Character { GOBOT, SOPHIA }
 
@@ -20,6 +21,7 @@ enum Character { GOBOT, SOPHIA }
 			_select_character()
 			_update_actor(route(distance), 1.0)
 
+var labels := Localizer.new()
 var actor: Node3D
 @onready var camera: Camera3D = $Camera3D
 @onready var landmarks := Landmarks.new($Shinjuku.mesh)
@@ -45,8 +47,17 @@ func _ready() -> void:
 	prior_msaa = get_viewport().msaa_3d
 	if prior_msaa == Viewport.MSAA_DISABLED:
 		get_viewport().msaa_3d = Viewport.MSAA_4X
+	labels.add_translation(preload("places.ja.translation"))
+	labels.add_translation(preload("places.en.translation"))
+	$HUD/LandmarkPanel.labels = labels
+	set_language("ja")
 	_select_character()
 	reset_view()
+
+func set_language(language: String) -> void:
+	labels.locale = language
+	# Keep the visible building and the fade progress during a language change.
+	$HUD/LandmarkPanel.refresh($Shinjuku, $Highlight.selected_id)
 
 func _select_character() -> void:
 	$Gobot.visible = character == Character.GOBOT

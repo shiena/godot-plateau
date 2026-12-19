@@ -152,6 +152,7 @@ far = 900.0
 script = ExtResource("16_highlight")
 
 [node name="HUD" type="CanvasLayer" parent="."]
+auto_translate_mode = 2
 
 [node name="LandmarkPanel" parent="HUD" instance=ExtResource("17_panel")]
 

@@ -1,6 +1,8 @@
 ## Rebuild the offline demo mesh from the Shinjuku 2023 udx directory.
 extends SceneTree
 
+const Codes = preload("res://addons/plateau/localization/plateau_codelist.gd")
+
 const CELL := "53394525"
 const AVENUE := "tran_59a02779-1467-4782-b9b9-420572c4604b"
 const NAMES := ["Road", "Paving", "Median", "Buildings"]
@@ -126,6 +128,8 @@ func _collect(part: PLATEAUMeshData, parent: Transform3D, building: bool) -> voi
 	for key in FIELDS:
 		if part.attributes.has(key):
 			fields[key] = part.attributes[key]
+	if fields.has("bldg:usage"):
+		fields["plateau:codes"] = Codes.codes_for(part.attributes, "bldg:usage")
 	records[part.gml_id] = {"attributes": fields, "city_object_type": part.city_object_type}
 	if named:
 		landmarks[part.gml_id] = Geometry2D.convex_hull(footprint)
