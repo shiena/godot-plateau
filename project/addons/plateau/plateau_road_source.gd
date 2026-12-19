@@ -52,7 +52,7 @@ static func from_selection(nodes: Array[Node], root: Node3D, geo := {}) -> PLATE
 				parent = parent.get_parent()
 			if parent is Node3D:
 				var frame := {"zone": parent.get_meta("plateau_zone_id"), "origin": parent.get_meta("plateau_reference_point", Vector3.ZERO),
-					"scale": parent.get_meta("plateau_unit_scale", 1.0), "transform": root.global_transform.affine_inverse() * parent.global_transform}
+					"system": parent.get_meta("plateau_coordinate_system", 3), "scale": parent.get_meta("plateau_unit_scale", 1.0), "transform": root.global_transform.affine_inverse() * parent.global_transform}
 				if not geo.is_empty() and geo != frame:
 					return null
 				geo.merge(frame)

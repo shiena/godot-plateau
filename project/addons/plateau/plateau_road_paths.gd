@@ -43,6 +43,15 @@ static func curve(value: PackedVector3Array) -> Curve3D:
 		result.add_point(value[i], -tangent, tangent)
 	return result
 
+static func sample(spline: Curve3D) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	if spline.point_count < 2:
+		return result
+	for i in (spline.point_count-1)*12:
+		result.append(spline.samplef(i/12.0))
+	result.append(spline.get_point_position(spline.point_count-1))
+	return result
+
 static func bend(road: PLATEAURnRoad, value: PackedVector3Array) -> bool:
 	var old := center(road)
 	var spline := curve(value)
@@ -207,7 +216,7 @@ func draw(overlay: Control) -> void:
 		elif item is PLATEAURnIntersection:
 			for track in item.get_tracks():
 				if track.spline:
-					_draw_line(overlay,camera,track.spline.get_baked_points(),Color.ORANGE)
+					_draw_line(overlay,camera,sample(track.spline),Color.ORANGE)
 		return
 
 func _draw_line(overlay: Control, camera: Camera3D, line: PackedVector3Array, color: Color) -> void:

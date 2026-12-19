@@ -274,6 +274,7 @@ func create_layer(root: Node3D, network: PLATEAURnModel, geo := {}) -> void:
 	target.zone_id = geo.get("zone", 0)
 	target.reference_point = geo.get("origin", Vector3.ZERO)
 	target.unit_scale = geo.get("scale", 1.0)
+	target.coordinate_system = geo.get("system", 3)
 	target.source_transform = geo.get("transform", Transform3D.IDENTITY)
 	target.network_data = var_to_bytes(network.serialize())
 	var history := plugin.get_undo_redo()
@@ -509,6 +510,13 @@ func _setup_operations() -> void:
 	_measure(batch, target_width, 3.0)
 	_button(batch, "SplitWidth", "Split by width", _operate.bind("Split by width"))
 	_button(batch, "MergeRoads", "Merge roads", _operate.bind("Merge roads"))
+	var output := FileDialog.new()
+	output.access = FileDialog.ACCESS_FILESYSTEM
+	output.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	output.title = "Replace roadnetwork GeoJSON files in directory"
+	output.dir_selected.connect(_export_network)
+	add_child(output)
+	_button(batch,"GeoJSON","GeoJSON…",func(): output.popup_centered_ratio(0.65))
 	section.name = "Section"
 	tabs.add_child(section)
 	for title in ["Forward", "Reverse", "Median", "Left walk", "Right walk"]:
@@ -637,3 +645,8 @@ func _operate(action: String) -> void:
 		notice(message, true)
 	elif commit_model(action, model) and changed:
 		notice("%s · %d roads %s" % [action, changed, "split" if action == "Split by width" else "absorbed"])
+
+func _export_network(folder: String) -> void:
+	if layer:
+		var result := preload("plateau_road_export.gd").new().save(layer,folder)
+		notice("Exported to " + folder if result == OK else "Check layer projection and output folder. " + error_string(result),result != OK)

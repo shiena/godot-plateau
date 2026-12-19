@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var ok := _extend() and _bend() and _profiles() and _tracks() and _history()
+	var ok := _export() and _extend() and _bend() and _profiles() and _tracks() and _history()
 	print("parity ok=", ok)
 	quit(0 if ok else 1)
 
@@ -90,3 +90,15 @@ func _extend() -> bool:
 		if shape and saved.get_intersections()[0].get_tracks().size() != (shape+2)*(shape+1):
 			return false
 	return true
+
+func _export() -> bool:
+	var node := Layer.new()
+	node.network_data = var_to_bytes(Roads.sample(3).serialize())
+	root.add_child(node)
+	var exporter := preload("res://addons/plateau/plateau_road_export.gd").new()
+	var ok := exporter.save(node,"user://") == ERR_INVALID_PARAMETER
+	node.zone_id = 9
+	ok = ok and exporter.save(node,"user://") == OK
+	node.free()
+	var data = JSON.parse_string(FileAccess.get_file_as_string("user://roadnetwork_track.geojson"))
+	return ok and data.features.size() == 6 and exporter.tables.lane.size() == 6 and exporter.tables.node[0].geometry.coordinates[0] > 139

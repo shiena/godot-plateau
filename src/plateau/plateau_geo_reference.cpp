@@ -61,6 +61,16 @@ Vector3 PLATEAUGeoReference::project(const Vector3 &lat_lon_height) const {
     return Vector3(result.x, result.y, result.z);
 }
 
+PackedFloat64Array PLATEAUGeoReference::unproject_wgs84(const Vector3 &xyz) const {
+    PackedFloat64Array result;
+    if (!geo_reference_) return result;
+    const auto point = geo_reference_->unproject(TVec3d(xyz.x, xyz.y, xyz.z));
+    result.append(point.longitude);
+    result.append(point.latitude);
+    result.append(point.height);
+    return result;
+}
+
 Vector3 PLATEAUGeoReference::unproject(const Vector3 &xyz) const {
     if (!geo_reference_) {
         return Vector3();
@@ -127,6 +137,7 @@ void PLATEAUGeoReference::_bind_methods() {
 
     // Conversion methods
     ClassDB::bind_method(D_METHOD("project", "lat_lon_height"), &PLATEAUGeoReference::project);
+    ClassDB::bind_method(D_METHOD("unproject_wgs84", "xyz"), &PLATEAUGeoReference::unproject_wgs84);
     ClassDB::bind_method(D_METHOD("unproject", "xyz"), &PLATEAUGeoReference::unproject);
 
 }

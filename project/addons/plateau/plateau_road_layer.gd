@@ -7,6 +7,7 @@ signal network_changed
 @export_range(0, 19) var zone_id := 0
 @export var reference_point := Vector3.ZERO
 @export var unit_scale := 1.0
+@export_enum("ENU","WUN","ESU","EUN") var coordinate_system := 3
 @export var source_transform := Transform3D.IDENTITY
 var _dirty := PackedInt64Array()
 var model: PLATEAURnModel
