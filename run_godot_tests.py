@@ -54,6 +54,8 @@ def run(engine, project, env, name, marker, *args, render_tiles=False):
                             timeout=180, env=env, encoding="utf-8", errors="replace")
     out = result.stdout
     failures = ("ERROR:", "ok=false", "leaked at exit", "instances were leaked")
+    if name == "road_detail":
+        print(out, flush=True)
     if result.returncode or marker not in out or any(error in out for error in failures):
         print(out, flush=True)
         raise SystemExit(f"{name} failed (exit {result.returncode}, expected {marker!r})")
@@ -89,6 +91,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Override the extension with a local build")
     parser.add_argument("--render-tiles", action="store_true",
                         help="Exercise threaded tile loading with the OpenGL renderer")
+    parser.add_argument("--road-detail", type=Path, nargs="+", help="Additional LOD2/3 road CityGML fixtures")
     args = parser.parse_args()
     if not BUILDINGS.exists() or not ROADS.is_dir():
         parser.error("Initialize the libplateau submodule first")
@@ -110,8 +113,10 @@ def main():
         env = dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp, HOME=temp)
         for test in TESTS:
             run(args.godot, project, env, *test, render_tiles=args.render_tiles)
+        if args.road_detail:
+            run(args.godot, project, env, "road_detail", "ok=true", *args.road_detail)
         run_editor(args.godot, project, env)
-    print(f"{len(TESTS) + 1} regression tests passed")
+    print(f"{len(TESTS) + 1 + int(bool(args.road_detail))} regression tests passed")
 
 
 if __name__ == "__main__":
