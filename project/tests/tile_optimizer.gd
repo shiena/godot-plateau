@@ -46,6 +46,7 @@ func _init() -> void:
 	city.threaded_loading = true
 	city.parallel_reads = 3
 	city.overview_reads = 5
+	city.parallel_disposals = 3
 	city.max_nodes = 9876
 	ok = ok and Portable.save_scene(city, source) == OK
 	city.free()
@@ -57,6 +58,7 @@ func _init() -> void:
 		return
 	var fast = load(output).instantiate()
 	ok = ok and fast.threaded_loading and fast.parallel_reads == 3 and fast.overview_reads == 5 and fast.max_nodes == 9876
+	ok = ok and fast.parallel_disposals == 3
 	ok = ok and fast.directory != "old" and fast.catalog.tiles.size() == 1
 	var file := FileAccess.open(fast.tile_path(tile), FileAccess.READ)
 	ok = ok and file.get_buffer(4).get_string_from_ascii() == "RSCC"

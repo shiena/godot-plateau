@@ -19,11 +19,14 @@ const LARGE_TILE_NODES := 128
 @export var threaded_loading := true
 @export_range(1,8) var parallel_reads := 2
 @export_range(1,8) var overview_reads := 4
+@export_range(1,8) var parallel_disposals := 6:
+	set(value):
+		parallel_disposals = clampi(value, 1, 8)
 @export_range(100,50000) var unload_budget := 512
 var _retries := 0
 var _pending := {}
 var _ready_tiles := {}
-var _disposal: Thread
+var _disposals: Array[Thread] = []
 var _discard := []
 
 @export var near_distance := 500.0:
@@ -63,9 +66,9 @@ func finish_reads() -> void:
 		task.worker.wait_to_finish()
 	_pending.clear()
 	_ready_tiles.clear()
-	if _disposal:
-		_disposal.wait_to_finish()
-		_disposal = null
+	for worker in _disposals:
+		worker.wait_to_finish()
+	_disposals.clear()
 	_discard.clear()
 
 func _process(_delta: float) -> void:
@@ -196,26 +199,28 @@ static func _drop_references(batch: Array) -> void:
 	batch.clear()
 
 func _pump_disposal() -> void:
-	if _disposal:
-		if _disposal.is_alive():
-			return
-		_disposal.wait_to_finish()
-		_disposal = null
-	if _discard.is_empty():
+	for i in range(_disposals.size() - 1, -1, -1):
+		if not _disposals[i].is_alive():
+			_disposals[i].wait_to_finish()
+			_disposals.remove_at(i)
+	if not threaded_loading:
+		_discard.clear()
 		return
-	var batch := _discard
-	_discard = []
-	var worker := Thread.new()
-	if threaded_loading and worker.start(_drop_references.bind(batch)) == OK:
-		_disposal = worker
-	else:
-		_drop_references(batch)
+	# Each worker owns a wrapper, never a live node or the shared queue.
+	while not _discard.is_empty() and _disposals.size() < parallel_disposals:
+		var batch := [_discard.pop_front()]
+		var worker := Thread.new()
+		if worker.start(_drop_references.bind(batch)) == OK:
+			_disposals.append(worker)
+		else:
+			_drop_references(batch)
 
 func _retire(all := false) -> int:
-	# At most one batch may wait behind the running worker during travel.
+	# Bound waiting metadata as well as the number of running workers.
 	if not all and not _discard.is_empty():
 		return 0
 	var cost := 0
+	var scheduled := 0
 	for entry in _retiring.values():
 		var instance: Node = entry[0].get_ref()
 		if not instance or instance.is_queued_for_deletion():
@@ -226,6 +231,9 @@ func _retire(all := false) -> int:
 			_hold_metadata(instance, entry[2])
 		instance.queue_free()
 		cost += int(entry[1])
+		scheduled += 1
+		if not all and threaded_loading and scheduled >= parallel_disposals:
+			break
 	return cost
 
 func _collect() -> void:
@@ -258,7 +266,7 @@ func usage() -> Dictionary:
 
 func is_streaming() -> bool:
 	if (not _pending.is_empty() or not _ready_tiles.is_empty() or not _retiring.is_empty()
-		or not _discard.is_empty() or _disposal != null or (_dirty and _last_position.is_finite())
+		or not _discard.is_empty() or not _disposals.is_empty() or (_dirty and _last_position.is_finite())
 		or not _wanted.has_all(_loaded.keys())):
 		return true
 	# An unavailable overview stays in the plan until an explicit retry.
@@ -277,7 +285,8 @@ func diagnostics() -> Dictionary:
 	result["errors"] = _failed.keys()
 	result["retries"] = _retries
 	result["discard_batches"] = _discard.size()
-	result["disposing"] = _disposal != null
+	result["disposing"] = not _disposals.is_empty()
+	result["disposal_workers"] = _disposals.size()
 	return result
 
 static func _load_scene(path: String) -> PackedScene:

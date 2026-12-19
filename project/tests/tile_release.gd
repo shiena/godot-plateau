@@ -65,6 +65,36 @@ func _replan() -> bool:
 	city.free()
 	return ok
 
+func _parallel_release() -> bool:
+	var city := Runtime.new()
+	city.auto_update = false
+	root.add_child(city)
+	city.set_process(false)
+	city.threaded_loading = true
+	city.parallel_disposals = 3
+	var retained := {"attributes":{"name":"Building B"}}
+	var refs := []
+	for i in 10:
+		refs.append(_tile(city,"part%d"%i,retained))
+	city.step()
+	await process_frame
+	city.step()
+	var state: Dictionary = city.diagnostics()
+	var ok: bool = state.disposing and state.disposal_workers == 3
+	ok = ok and state.retiring == 7 and state.nodes == 14 and city.is_streaming()
+	for frame in 180:
+		await process_frame
+		city.step()
+		state = city.diagnostics()
+		ok = ok and state.disposal_workers <= 3 and state.discard_batches <= 3
+		if not city.is_streaming():
+			break
+	ok = ok and city.get_child_count() == 0 and state.nodes == 0 and not state.disposing
+	for ref in refs:
+		ok = ok and not ref.get_ref()
+	city.free()
+	return ok and retained.attributes.name == "Building B"
+
 func _read_limits() -> bool:
 	var city := Runtime.new()
 	city.parallel_reads = 2
@@ -124,6 +154,7 @@ func _run() -> void:
 	await process_frame
 	city.free()
 	ok = ok and retained.attributes.name == "Building A"
+	ok = await _parallel_release() and ok
 	ok = await _replan() and ok
 	ok = ok and _read_limits()
 	print("tile release ok=",ok)
