@@ -6,7 +6,6 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
-#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -21,7 +20,7 @@
 
 #include "plateau_city_model.h"
 
-#include <atomic>
+#include "plateau_async_job.h"
 
 namespace godot {
 
@@ -183,8 +182,7 @@ private:
     bool apply_blur_filter_;
 
     // Async processing state
-    std::atomic<bool> is_processing_{false};
-    int64_t task_id_ = -1;
+    PLATEAUAsyncJob async_job_;
 #ifndef PLATEAU_MOBILE_PLATFORM
     std::unique_ptr<plateau::polygonMesh::Mesh> input_;
     String input_name_;

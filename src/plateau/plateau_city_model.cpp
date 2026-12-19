@@ -1167,7 +1167,7 @@ void PLATEAUCityModel::load_async(const String &gml_path) {
 #ifdef PLATEAU_MOBILE_PLATFORM
     PLATEAU_MOBILE_UNSUPPORTED();
 #endif
-    if (is_processing_.load()) {
+    if (async_job_.busy()) {
         UtilityFunctions::printerr("PLATEAUCityModel: Already processing, cannot start new load");
         return;
     }
@@ -1175,9 +1175,10 @@ void PLATEAUCityModel::load_async(const String &gml_path) {
     Ref<PLATEAUCityModel> job;
     job.instantiate();
     job->set_log_level(log_level_);
-    is_processing_.store(true);
-    task_id_ = WorkerThreadPool::get_singleton()->add_task(
-            callable_mp(this, &PLATEAUCityModel::_load_thread_func).bind(Ref<PLATEAUCityModel>(this), job, gml_path));
+    auto work = callable_mp(this, &PLATEAUCityModel::_load_thread_func).bind(Ref<PLATEAUCityModel>(this), job, gml_path);
+    if (!async_job_.start(work, "PLATEAU CityGML load")) {
+        call_deferred("emit_signal", "load_completed", false);
+    }
 }
 
 void PLATEAUCityModel::_load_thread_func(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job, String path) {
@@ -1186,16 +1187,15 @@ void PLATEAUCityModel::_load_thread_func(Ref<PLATEAUCityModel> self, Ref<PLATEAU
 }
 
 void PLATEAUCityModel::_finish_load(Ref<PLATEAUCityModel>, Ref<PLATEAUCityModel> job) {
-    WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_);
-    task_id_ = -1;
-    if (job->is_loaded_) {
-        clear_mesh_index();
-        city_model_ = std::move(job->city_model_);
-        source_epsg_ = job->source_epsg_;
-        gml_path_ = job->gml_path_;
-        is_loaded_ = true;
-    }
-    is_processing_.store(false);
+    async_job_.finish([&] {
+        if (job->is_loaded_) {
+            clear_mesh_index();
+            city_model_ = std::move(job->city_model_);
+            source_epsg_ = job->source_epsg_;
+            gml_path_ = job->gml_path_;
+            is_loaded_ = true;
+        }
+    });
     emit_signal("load_completed", job->is_loaded_);
 }
 
@@ -1203,7 +1203,7 @@ void PLATEAUCityModel::extract_meshes_async(const Ref<PLATEAUMeshExtractOptions>
 #ifdef PLATEAU_MOBILE_PLATFORM
     PLATEAU_MOBILE_UNSUPPORTED();
 #endif
-    if (is_processing_.load()) {
+    if (async_job_.busy()) {
         UtilityFunctions::printerr("PLATEAUCityModel: Already processing, cannot start new extraction");
         return;
     }
@@ -1215,11 +1215,12 @@ void PLATEAUCityModel::extract_meshes_async(const Ref<PLATEAUMeshExtractOptions>
         return;
     }
 
-    is_processing_.store(true);
     pending_options_ = options->get_native();
     pending_options_.epsg_code = source_epsg_;
-    task_id_ = WorkerThreadPool::get_singleton()->add_task(
-            callable_mp(this, &PLATEAUCityModel::_extract_model_thread_func).bind(Ref<PLATEAUCityModel>(this)));
+    auto work = callable_mp(this, &PLATEAUCityModel::_extract_model_thread_func).bind(Ref<PLATEAUCityModel>(this));
+    if (!async_job_.start(work, "PLATEAU mesh extraction")) {
+        call_deferred("emit_signal", "extract_completed", TypedArray<PLATEAUMeshData>());
+    }
 }
 
 void PLATEAUCityModel::_extract_model_thread_func(Ref<PLATEAUCityModel> self) {
@@ -1235,34 +1236,30 @@ void PLATEAUCityModel::_extract_model_thread_func(Ref<PLATEAUCityModel> self) {
 }
 
 void PLATEAUCityModel::_finalize_meshes_on_main_thread(Ref<PLATEAUCityModel>) {
-    WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_);
-    task_id_ = -1;
-    // Stage 2: Create Godot resources (main thread only!)
-    // This creates ArrayMesh, StandardMaterial3D, ImageTexture, etc.
     TypedArray<PLATEAUMeshData> result;
-
-    try {
-        if (pending_model_) {
-            for (size_t i = 0; i < pending_model_->getRootNodeCount(); i++) {
-                auto data = convert_node(pending_model_->getRootNodeAt(i));
-                if (data.is_valid()) result.push_back(data);
+    async_job_.finish([&] {
+        try {
+            if (pending_model_) {
+                for (size_t i = 0; i < pending_model_->getRootNodeCount(); i++) {
+                    auto data = convert_node(pending_model_->getRootNodeAt(i));
+                    if (data.is_valid()) result.push_back(data);
+                }
             }
+        } catch (const std::exception &e) {
+            result.clear();
+            UtilityFunctions::printerr("Exception converting meshes: ", String(e.what()));
         }
-    } catch (const std::exception &e) {
-        result.clear();
-        UtilityFunctions::printerr("Exception converting meshes: ", String(e.what()));
-    }
 
-    // Cleanup
-    texture_cache_.clear();
-    material_cache_.clear();
-    pending_model_.reset();
-    is_processing_.store(false);
+        // Cleanup
+        texture_cache_.clear();
+        material_cache_.clear();
+        pending_model_.reset();
+    });
 
     // Emit signal
     emit_signal("extract_completed", result);
 }
 
 bool PLATEAUCityModel::is_processing() const {
-    return is_processing_.load();
+    return async_job_.busy();
 }

@@ -678,7 +678,7 @@ void PLATEAUTerrain::generate_from_meshes_async(const TypedArray<PLATEAUMeshData
 #endif
 
 #ifndef PLATEAU_MOBILE_PLATFORM
-    if (is_processing_.load()) {
+    if (async_job_.busy()) {
         UtilityFunctions::printerr("PLATEAUTerrain: Already processing");
         return;
     }
@@ -702,9 +702,10 @@ void PLATEAUTerrain::generate_from_meshes_async(const TypedArray<PLATEAUMeshData
         call_deferred("emit_signal", "generate_completed", Ref<PLATEAUHeightMapData>());
         return;
     }
-    is_processing_.store(true);
-    task_id_ = WorkerThreadPool::get_singleton()->add_task(
-            callable_mp(this, &PLATEAUTerrain::_generate_thread_func).bind(Ref<PLATEAUTerrain>(this), job));
+    auto work = callable_mp(this, &PLATEAUTerrain::_generate_thread_func).bind(Ref<PLATEAUTerrain>(this), job);
+    if (!async_job_.start(work, "PLATEAU heightmap generation")) {
+        call_deferred("emit_signal", "generate_completed", Ref<PLATEAUHeightMapData>());
+    }
 #endif
 }
 
@@ -715,15 +716,13 @@ void PLATEAUTerrain::_generate_thread_func(Ref<PLATEAUTerrain> self, Ref<PLATEAU
 }
 
 void PLATEAUTerrain::_finish_generation(Ref<PLATEAUTerrain>, Ref<PLATEAUHeightMapData> result) {
-    WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_);
-    task_id_ = -1;
-    is_processing_.store(false);
+    async_job_.finish([] {});
     emit_signal("generate_completed", result);
 }
 #endif
 
 bool PLATEAUTerrain::is_processing() const {
-    return is_processing_.load();
+    return async_job_.busy();
 }
 
 void PLATEAUTerrain::_bind_methods() {

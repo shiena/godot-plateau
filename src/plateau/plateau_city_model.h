@@ -4,11 +4,10 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
-#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 
-#include <atomic>
+#include "plateau_async_job.h"
 
 #include <citygml/citygml.h>
 #include <citygml/citymodel.h>
@@ -215,8 +214,7 @@ private:
     int log_level_ = LOG_LEVEL_WARNING;  // Default: show warnings and errors
 
     // Async processing state
-    std::atomic<bool> is_processing_{false};
-    int64_t task_id_ = -1;
+    PLATEAUAsyncJob async_job_;
     plateau::polygonMesh::MeshExtractOptions pending_options_;
     std::shared_ptr<plateau::polygonMesh::Model> pending_model_;
 
