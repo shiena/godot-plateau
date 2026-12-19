@@ -49,6 +49,7 @@ enum PLATEAURnLaneAttribute {
     LANE_ATTR_RIGHT_TURN = 1 << 1,
     LANE_ATTR_STRAIGHT = 1 << 2,
     LANE_ATTR_MEDIAN = 1 << 3,
+    LANE_ATTR_ONE_WAY = 1 << 4,
 };
 
 /**

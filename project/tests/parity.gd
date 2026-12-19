@@ -71,6 +71,8 @@ func _profiles() -> bool:
 		return false
 	if road.get_main_lane_count() != 1 or road.get_median_lane() or road.get_sidewalks().size() or not road.get_main_lanes()[0].get_is_reversed():
 		return false
+	if model.get_intersections()[0].get_tracks().size() != 4:
+		return false
 	return copy.get_main_lane_count() == 2 and copy.get_sidewalks().size() == 1 and is_equal_approx(copy.get_median_lane().calc_width(), 0.5)
 
 func _bend() -> bool:

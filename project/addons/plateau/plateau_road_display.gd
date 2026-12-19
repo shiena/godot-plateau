@@ -93,7 +93,7 @@ static func _paint_lane(road: PLATEAURnRoad, lane: PLATEAURnLane, paint_points: 
 			var width := a.direction_to(b).cross(Vector3.UP)*0.065
 			_quad(paint_points,a-width,a+width,b-width,b+width)
 	for end in [true, false]:
-		if not end and road.get_main_lane_count() > 1:
+		if not end and (road.get_main_lane_count() > 1 or lane.get_attributes() & PLATEAURnLane.LANE_ATTR_ONE_WAY):
 			continue
 		var next: bool = end != lane.get_is_reversed()
 		if not (road.get_next() if next else road.get_prev()) is PLATEAURnIntersection:

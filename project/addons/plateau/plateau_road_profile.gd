@@ -26,7 +26,7 @@ static func walk(road: PLATEAURnRoad, inside: PLATEAURnWay, outside: PLATEAURnWa
 
 # Widths are measured in the local cross section. Share boundaries and
 # preserve existing border identities wherever the lane order survives.
-static func configure(road: PLATEAURnRoad, forward: int, backward: int, median: float, left_walk: float, right_walk: float, inset := false) -> bool:
+static func configure(road: PLATEAURnRoad, forward: int, backward: int, median: float, left_walk: float, right_walk: float, inset := false, one_way := true) -> bool:
 	var count := forward + backward
 	if count < 1 or count > 64 or (median > 0 and mini(forward, backward) == 0):
 		return false
@@ -76,6 +76,10 @@ static func configure(road: PLATEAURnRoad, forward: int, backward: int, median: 
 			part.set_prev_border(old.get_prev_border())
 			part.set_next_border(old.get_next_border())
 			part.set_attributes(old.get_attributes())
+		var flags := part.get_attributes() & ~PLATEAURnLane.LANE_ATTR_ONE_WAY
+		if count == 1 and one_way:
+			flags |= PLATEAURnLane.LANE_ATTR_ONE_WAY
+		part.set_attributes(flags)
 		if index >= forward:
 			part.reverse()
 		road.add_main_lane(part)
@@ -124,4 +128,4 @@ static func infer(road: PLATEAURnRoad, areas: Dictionary) -> void:
 	if widths == Vector2.ZERO and median == 0 and lanes < 2:
 		return
 	lanes = maxi(lanes, 2 if median > 0 or base.calc_width() - widths.x - widths.y >= 5.5 else 1)
-	configure(road, ceili(lanes * 0.5), floori(lanes * 0.5), median, widths.x, widths.y, true)
+	configure(road, ceili(lanes * 0.5), floori(lanes * 0.5), median, widths.x, widths.y, true, false)

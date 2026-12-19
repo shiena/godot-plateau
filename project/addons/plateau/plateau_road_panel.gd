@@ -13,6 +13,7 @@ var path_tools := preload("plateau_road_paths.gd").new()
 var start_crossing := CheckBox.new()
 var end_crossing := CheckBox.new()
 var section := HFlowContainer.new()
+var shared_lane := CheckBox.new()
 var section_values := []
 var plugin: EditorPlugin
 var layer: Layer
@@ -533,6 +534,8 @@ func _setup_operations() -> void:
 			field.tooltip_text = "Set width to zero to remove"
 		section_values.append(field)
 		section.add_child(field)
+	shared_lane.text = "Two-way single lane"
+	section.add_child(shared_lane)
 	_button(section, "ApplySection", "Replace section", _operate.bind("Replace section"))
 	path_tools.setup(self)
 	tabs.add_child(path_tools)
@@ -571,6 +574,7 @@ func _sync_section(road: PLATEAURnRoad) -> void:
 	tabs.set_tab_disabled(section.get_index(), road == null)
 	if not road:
 		return
+	shared_lane.button_pressed = road.get_main_lane_count() == 1 and not (road.get_main_lanes()[0].get_attributes() & PLATEAURnLane.LANE_ATTR_ONE_WAY)
 	var values := [0, 0, 0.0, 0.0, 0.0]
 	for lane in road.get_main_lanes():
 		values[int(lane.get_is_reversed())] += 1
@@ -613,7 +617,7 @@ func _operate(action: String) -> void:
 	match action:
 		"Replace section":
 			var values := section_values.map(func(field): return field.value)
-			if not Profile.configure(road, int(values[0]), int(values[1]), values[2], values[3], values[4]) or not Geometry._valid(road):
+			if not Profile.configure(road, int(values[0]), int(values[1]), values[2], values[3], values[4], false, not shared_lane.button_pressed) or not Geometry._valid(road):
 				message = "Check widths and lane counts. A median requires both directions."
 		"Split by width":
 			changed = model.split_lanes_by_width(target_width.value)

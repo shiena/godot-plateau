@@ -45,7 +45,7 @@ func links(road: PLATEAURnRoad) -> void:
 	var start := node_id(road,false,center[0])
 	var end := node_id(road,true,center[-1])
 	for reverse in [false,true]:
-		var lanes := road.get_main_lanes().filter(func(lane): return lane.get_is_reversed() == reverse or road.get_main_lane_count() == 1)
+		var lanes := road.get_main_lanes().filter(func(lane): return lane.get_is_reversed() == reverse or (road.get_main_lane_count() == 1 and not (lane.get_attributes() & PLATEAURnLane.LANE_ATTR_ONE_WAY)))
 		if lanes.is_empty():
 			continue
 		if reverse:

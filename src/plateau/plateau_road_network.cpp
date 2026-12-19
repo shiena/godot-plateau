@@ -376,6 +376,7 @@ Ref<PLATEAURnWay> PLATEAURnTrack::get_to_border() const {
 }
 
 void PLATEAURnTrack::set_spline(const Ref<Curve3D> &spline) {
+    generated_.unref();
     spline_ = spline;
 }
 
@@ -384,6 +385,7 @@ Ref<Curve3D> PLATEAURnTrack::get_spline() const {
 }
 
 void PLATEAURnTrack::set_turn_type(PLATEAURnTurnType type) {
+    generated_.unref();
     turn_type_ = type;
 }
 
@@ -392,6 +394,7 @@ PLATEAURnTurnType PLATEAURnTrack::get_turn_type() const {
 }
 
 void PLATEAURnTrack::build_spline() {
+    generated_.unref();
     if (from_border_.is_null() || to_border_.is_null()) return;
 
     spline_.instantiate();
@@ -500,8 +503,8 @@ bool PLATEAURnIntersectionEdge::is_median_border() const {
 PLATEAURnFlowType PLATEAURnIntersectionEdge::get_flow_type() const {
     const auto lanes = get_connected_lanes();
     if (lanes.is_empty()) return FLOW_EMPTY;
-    if (road_->get_main_lane_count() == 1) return FLOW_BOTH;
     Ref<PLATEAURnLane> lane = lanes[0];
+    if (road_->get_main_lane_count() == 1 && !(lane->get_attributes() & LANE_ATTR_ONE_WAY)) return FLOW_BOTH;
     return border_->is_same_line_reference(lane->get_next_border()) ? FLOW_INBOUND : FLOW_OUTBOUND;
 }
 
@@ -695,7 +698,7 @@ static TypedArray<PLATEAURnLane> adjacent_lanes(const PLATEAURnLane &lane, bool 
             for (int j = 0; j < target.size(); ++j) {
                 if (source.size() == target.size() && j != (same_end ? target.size() - 1 - i : i)) continue;
                 Ref<PLATEAURnLane> candidate = target[j];
-                if (candidate.is_valid() && (target.size() == 1 ||
+                if (candidate.is_valid() && ((target.size() == 1 && !(candidate->get_attributes() & LANE_ATTR_ONE_WAY)) ||
                         candidate->get_is_reversed() == (lane.get_is_reversed() != same_end))) lanes.append(candidate);
             }
             break;
@@ -770,6 +773,7 @@ void PLATEAURnLane::_bind_methods() {
     BIND_ENUM_CONSTANT(LANE_ATTR_RIGHT_TURN);
     BIND_ENUM_CONSTANT(LANE_ATTR_STRAIGHT);
     BIND_ENUM_CONSTANT(LANE_ATTR_MEDIAN);
+    BIND_ENUM_CONSTANT(LANE_ATTR_ONE_WAY);
 }
 
 // ============================================================================
@@ -1151,6 +1155,7 @@ void PLATEAURnIntersection::add_track(const Ref<PLATEAURnTrack> &track) {
     if (from.is_null() || to.is_null()) return;
     for (int i = blocked_.size() - 1; i >= 0; --i)
         if (same_turn(blocked_[i], from, to)) blocked_.remove_at(i);
+    if (from->get_line_string().is_null() || to->get_line_string().is_null()) return;
     auto old = find_track(from, to);
     if (old.is_valid()) tracks_.erase(old);
     tracks_.append(track);
