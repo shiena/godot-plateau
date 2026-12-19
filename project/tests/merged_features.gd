@@ -4,6 +4,9 @@ extends SceneTree
 const Portable = preload("res://addons/plateau/plateau_portable.gd")
 
 func _init() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
 	var path := OS.get_cmdline_user_args()[0].path_join("udx/bldg/53392642_bldg_6697_op2.gml")
 	var model := PLATEAUCityModel.new()
 	if not model.load(path):
@@ -31,18 +34,36 @@ func _init() -> void:
 		var saved := ResourceLoader.load(dest, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(dest))
 		node = saved.instantiate()
+		root.add_child(node)
+		await physics_frame
+		await physics_frame
 		var meshes := node.find_children("*", "MeshInstance3D", true, false)
 		ok = ok and meshes.size() == 1
 		var buildings := {}
 		var parts := {}
+		var picked := {}
 		for mi in meshes:
 			var shape: ConcavePolygonShape3D = mi.get_child(0).get_child(0).shape
-			for face in range(shape.get_faces().size() / 3):
+			var vertices := shape.get_faces()
+			for face in range(vertices.size() / 3):
 				var part := Portable.get_gml_id_from_face(mi, face)
 				var building := Portable.get_gml_id_from_face(mi, face, true)
 				if part.is_empty() or building.is_empty():
 					ok = false
 					continue
+				if not picked.has(building):
+					var a: Vector3 = mi.to_global(vertices[face*3])
+					var b: Vector3 = mi.to_global(vertices[face*3+1])
+					var c: Vector3 = mi.to_global(vertices[face*3+2])
+					var middle := (a+b+c)/3
+					var step := (c-a).cross(b-a).normalized()*0.05
+					if not step.is_zero_approx():
+						var ray := PhysicsRayQueryParameters3D.create(middle+step,middle-step)
+						var hit := root.world_3d.direct_space_state.intersect_ray(ray)
+						if not hit.is_empty() and hit.face_index >= 0:
+							var id := Portable.get_gml_id_from_face(mi,hit.face_index,true)
+							if id == building:
+								picked[id] = true
 				if not buildings.has(building):
 					var record := Portable.get_feature(mi, building)
 					ok = ok and record.get("attributes") == model.get_city_object_attributes(building)
@@ -51,8 +72,8 @@ func _init() -> void:
 					ok = ok and Portable.get_feature(mi, part).get("city_object_type") == model.get_city_object_type(part)
 				buildings[building] = true
 				parts[part] = true
-		print("LOD", lod, " buildings=", buildings.size(), " features=", parts.size())
-		ok = ok and buildings.size() == 8 and parts.size() == (8 if lod == 1 else 540)
+		print("LOD", lod, " buildings=", buildings.size(), " features=", parts.size(), " raycast=", picked.size())
+		ok = ok and picked.size() == 8 and buildings.size() == 8 and parts.size() == (8 if lod == 1 else 540)
 		node.free()
 	importer.free()
 	quit(0 if ok else 1)
