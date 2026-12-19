@@ -215,14 +215,14 @@ private:
 
     // Async processing state
     std::atomic<bool> is_processing_{false};
-    String pending_gml_path_;
-    Ref<PLATEAUMeshExtractOptions> pending_options_;
+    int64_t task_id_ = -1;
+    plateau::polygonMesh::MeshExtractOptions pending_options_;
     std::shared_ptr<plateau::polygonMesh::Model> pending_model_;
 
-    // Async worker functions (called from WorkerThreadPool)
-    void _load_thread_func();
-    void _extract_model_thread_func();  // Stage 1: Extract libplateau Model (worker thread)
-    void _finalize_meshes_on_main_thread();  // Stage 2: Create Godot resources (main thread)
+    void _load_thread_func(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job, String path);
+    void _finish_load(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job);
+    void _extract_model_thread_func(Ref<PLATEAUCityModel> self);
+    void _finalize_meshes_on_main_thread(Ref<PLATEAUCityModel> self);
 
     // Texture cache to avoid reloading same textures
     mutable HashMap<String, Ref<ImageTexture>> texture_cache_;

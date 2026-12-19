@@ -332,6 +332,7 @@ PLATEAUCityModel::~PLATEAUCityModel() {
 }
 
 bool PLATEAUCityModel::load(const String &gml_path) {
+    if (is_processing()) return false;
     clear_mesh_index();
 #ifdef PLATEAU_MOBILE_PLATFORM
     PLATEAU_MOBILE_UNSUPPORTED_V(false);
@@ -1140,9 +1141,6 @@ void PLATEAUCityModel::_bind_methods() {
     BIND_CONSTANT(LOG_LEVEL_INFO);
     BIND_CONSTANT(LOG_LEVEL_DEBUG);
 
-    // Internal method for deferred call from worker thread (not for GDScript use)
-    ClassDB::bind_method(D_METHOD("_finalize_meshes_on_main_thread"), &PLATEAUCityModel::_finalize_meshes_on_main_thread);
-
     // Signals for async completion
     ADD_SIGNAL(MethodInfo("load_completed", PropertyInfo(Variant::BOOL, "success")));
     ADD_SIGNAL(MethodInfo("extract_completed", PropertyInfo(Variant::ARRAY, "meshes")));
@@ -1160,22 +1158,31 @@ void PLATEAUCityModel::load_async(const String &gml_path) {
         return;
     }
 
+    Ref<PLATEAUCityModel> job;
+    job.instantiate();
+    job->set_log_level(log_level_);
     is_processing_.store(true);
-    pending_gml_path_ = gml_path;
-
-    // Use WorkerThreadPool to run load in background
-    WorkerThreadPool::get_singleton()->add_task(
-        callable_mp(this, &PLATEAUCityModel::_load_thread_func)
-    );
+    task_id_ = WorkerThreadPool::get_singleton()->add_task(
+            callable_mp(this, &PLATEAUCityModel::_load_thread_func).bind(Ref<PLATEAUCityModel>(this), job, gml_path));
 }
 
-void PLATEAUCityModel::_load_thread_func() {
-    bool success = load(pending_gml_path_);
-    is_processing_.store(false);
-    pending_gml_path_ = "";
+void PLATEAUCityModel::_load_thread_func(Ref<PLATEAUCityModel> self, Ref<PLATEAUCityModel> job, String path) {
+    job->load(path);
+    callable_mp(this, &PLATEAUCityModel::_finish_load).bind(self, job).call_deferred();
+}
 
-    // Emit signal on main thread via call_deferred
-    call_deferred("emit_signal", "load_completed", success);
+void PLATEAUCityModel::_finish_load(Ref<PLATEAUCityModel>, Ref<PLATEAUCityModel> job) {
+    WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_);
+    task_id_ = -1;
+    if (job->is_loaded_) {
+        clear_mesh_index();
+        city_model_ = std::move(job->city_model_);
+        source_epsg_ = job->source_epsg_;
+        gml_path_ = job->gml_path_;
+        is_loaded_ = true;
+    }
+    is_processing_.store(false);
+    emit_signal("load_completed", job->is_loaded_);
 }
 
 void PLATEAUCityModel::extract_meshes_async(const Ref<PLATEAUMeshExtractOptions> &options) {
@@ -1187,63 +1194,55 @@ void PLATEAUCityModel::extract_meshes_async(const Ref<PLATEAUMeshExtractOptions>
         return;
     }
 
-    if (!is_loaded_) {
-        UtilityFunctions::printerr("PLATEAUCityModel: Model not loaded, cannot extract meshes");
+    if (!is_loaded_ || options.is_null()) {
+        UtilityFunctions::printerr("PLATEAUCityModel: Model or options missing, cannot extract meshes");
         TypedArray<PLATEAUMeshData> empty_result;
         call_deferred("emit_signal", "extract_completed", empty_result);
         return;
     }
 
     is_processing_.store(true);
-    pending_options_ = options;
-
-    // Use WorkerThreadPool to run extraction in background
-    // Stage 1: Extract libplateau Model only (thread-safe)
-    WorkerThreadPool::get_singleton()->add_task(
-        callable_mp(this, &PLATEAUCityModel::_extract_model_thread_func)
-    );
+    pending_options_ = options->get_native();
+    pending_options_.epsg_code = source_epsg_;
+    task_id_ = WorkerThreadPool::get_singleton()->add_task(
+            callable_mp(this, &PLATEAUCityModel::_extract_model_thread_func).bind(Ref<PLATEAUCityModel>(this)));
 }
 
-void PLATEAUCityModel::_extract_model_thread_func() {
-    // Stage 1: Extract libplateau Model only (worker thread - thread-safe)
-    // This does NOT create any Godot objects (ArrayMesh, Material, etc.)
+void PLATEAUCityModel::_extract_model_thread_func(Ref<PLATEAUCityModel> self) {
     try {
-        if (pending_options_.is_valid() && city_model_ != nullptr) {
-            plateau::polygonMesh::MeshExtractOptions native_options = pending_options_->get_native();
-            native_options.epsg_code = source_epsg_;
-            pending_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, native_options);
-        }
+        pending_model_ = plateau::polygonMesh::MeshExtractor::extract(*city_model_, pending_options_);
     } catch (const std::exception &e) {
         UtilityFunctions::printerr("Exception extracting model: ", String(e.what()));
         pending_model_.reset();
     }
 
     // Stage 2: Finalize on main thread (create Godot resources)
-    call_deferred("_finalize_meshes_on_main_thread");
+    callable_mp(this, &PLATEAUCityModel::_finalize_meshes_on_main_thread).bind(self).call_deferred();
 }
 
-void PLATEAUCityModel::_finalize_meshes_on_main_thread() {
+void PLATEAUCityModel::_finalize_meshes_on_main_thread(Ref<PLATEAUCityModel>) {
+    WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_);
+    task_id_ = -1;
     // Stage 2: Create Godot resources (main thread only!)
     // This creates ArrayMesh, StandardMaterial3D, ImageTexture, etc.
     TypedArray<PLATEAUMeshData> result;
 
-    if (pending_model_) {
-        for (size_t i = 0; i < pending_model_->getRootNodeCount(); i++) {
-            const PlateauNode &node = pending_model_->getRootNodeAt(i);
-            Ref<PLATEAUMeshData> mesh_data = convert_node(node);
-            if (mesh_data.is_valid()) {
-                result.push_back(mesh_data);
+    try {
+        if (pending_model_) {
+            for (size_t i = 0; i < pending_model_->getRootNodeCount(); i++) {
+                auto data = convert_node(pending_model_->getRootNodeAt(i));
+                if (data.is_valid()) result.push_back(data);
             }
         }
-
-        UtilityFunctions::print("Extracted ", result.size(), " root nodes (async)");
+    } catch (const std::exception &e) {
+        result.clear();
+        UtilityFunctions::printerr("Exception converting meshes: ", String(e.what()));
     }
 
     // Cleanup
     texture_cache_.clear();
     material_cache_.clear();
     pending_model_.reset();
-    pending_options_.unref();
     is_processing_.store(false);
 
     // Emit signal

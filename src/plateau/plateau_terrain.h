@@ -184,10 +184,14 @@ private:
 
     // Async processing state
     std::atomic<bool> is_processing_{false};
-    TypedArray<PLATEAUMeshData> pending_mesh_data_;
-
-    // Async worker function
-    void _generate_thread_func();
+    int64_t task_id_ = -1;
+#ifndef PLATEAU_MOBILE_PLATFORM
+    std::unique_ptr<plateau::polygonMesh::Mesh> input_;
+    String input_name_;
+    static bool collect_meshes(const TypedArray<PLATEAUMeshData> &data, plateau::polygonMesh::Mesh &mesh, String &name);
+    void _generate_thread_func(Ref<PLATEAUTerrain> self, Ref<PLATEAUTerrain> job);
+    void _finish_generation(Ref<PLATEAUTerrain> self, Ref<PLATEAUHeightMapData> result);
+#endif
 };
 
 } // namespace godot
