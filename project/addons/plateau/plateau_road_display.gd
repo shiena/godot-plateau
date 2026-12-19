@@ -78,10 +78,10 @@ func _update_road(road: PLATEAURnRoad, mode: Crosswalk) -> void:
 				set_crossing(road.id,at_end,mode == Crosswalk.ALL)
 			if not _crossings.has(Vector2i(road.id,int(at_end))):
 				continue
-			var t := 1.0 if at_end else 0.0
+			var t := 1.0 if at_end != lane.get_is_reversed() else 0.0
 			var l := left.get_lerp_point(t)
 			var r := right.get_lerp_point(t)
-			var next_t := 0.9 if at_end else 0.1
+			var next_t := 0.9 if t == 1.0 else 0.1
 			var forward := (left.get_lerp_point(next_t)+right.get_lerp_point(next_t)-l-r).normalized()
 			var stripes := maxi(1,floori(l.distance_to(r)/0.8))
 			var depth := minf(3.0,left.get_point(0).distance_to(left.get_point(left.get_point_count()-1))*0.35)
@@ -98,8 +98,8 @@ func _update_junction(junction: PLATEAURnIntersection) -> void:
 		var road := edge.get_road()
 		if not road:
 			continue
-		var t := 1.0 if road.get_next() == junction else 0.0
-		for lane in road.get_main_lanes():
+		for lane in edge.get_connected_lanes():
+			var t := 1.0 if (road.get_next() == junction) != lane.get_is_reversed() else 0.0
 			for way in [lane.get_left_way(),lane.get_right_way()]:
 				if way:
 					var point: Vector3 = way.get_lerp_point(t)

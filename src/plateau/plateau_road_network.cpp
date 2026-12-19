@@ -491,14 +491,18 @@ bool PLATEAURnIntersectionEdge::is_valid() const {
 }
 
 bool PLATEAURnIntersectionEdge::is_median_border() const {
-    if (road_.is_null()) return false;
-    Ref<PLATEAURnLane> median = road_->get_median_lane();
-    return median.is_valid();
+    if (road_.is_null() || border_.is_null()) return false;
+    auto median = road_->get_median_lane();
+    return median.is_valid() && (border_->is_same_line_reference(median->get_prev_border()) ||
+            border_->is_same_line_reference(median->get_next_border()));
 }
 
 PLATEAURnFlowType PLATEAURnIntersectionEdge::get_flow_type() const {
-    // Simplified implementation
-    return FLOW_BOTH;
+    const auto lanes = get_connected_lanes();
+    if (lanes.is_empty()) return FLOW_EMPTY;
+    if (road_->get_main_lane_count() == 1) return FLOW_BOTH;
+    Ref<PLATEAURnLane> lane = lanes[0];
+    return border_->is_same_line_reference(lane->get_next_border()) ? FLOW_INBOUND : FLOW_OUTBOUND;
 }
 
 Vector3 PLATEAURnIntersectionEdge::calc_center() const {
@@ -508,8 +512,14 @@ Vector3 PLATEAURnIntersectionEdge::calc_center() const {
 
 TypedArray<PLATEAURnLane> PLATEAURnIntersectionEdge::get_connected_lanes() const {
     TypedArray<PLATEAURnLane> result;
-    if (road_.is_null()) return result;
-    return road_->get_main_lanes();
+    if (road_.is_null() || border_.is_null()) return result;
+    auto lanes = road_->get_main_lanes();
+    for (int i = 0; i < lanes.size(); ++i) {
+        Ref<PLATEAURnLane> lane = lanes[i];
+        if (lane.is_valid() && (border_->is_same_line_reference(lane->get_prev_border()) ||
+                border_->is_same_line_reference(lane->get_next_border()))) result.append(lane);
+    }
+    return result;
 }
 
 void PLATEAURnIntersectionEdge::_bind_methods() {
@@ -670,29 +680,48 @@ Ref<PLATEAURnWay> PLATEAURnLane::create_center_way() const {
     return PLATEAURnWay::create(line);
 }
 
-static TypedArray<PLATEAURnLane> adjacent_lanes(Ref<PLATEAURnRoad> road, bool next) {
+static TypedArray<PLATEAURnLane> adjacent_lanes(const PLATEAURnLane &lane, bool forward) {
     TypedArray<PLATEAURnLane> lanes;
+    auto road = lane.get_parent_road();
     if (road.is_null()) return lanes;
-    Ref<PLATEAURnRoadBase> neighbor = next ? road->get_next() : road->get_prev();
-    if (neighbor.is_null()) return lanes;
+    bool next = forward != lane.get_is_reversed();
+    auto neighbor = next ? road->get_next() : road->get_prev();
     Ref<PLATEAURnRoad> other = neighbor;
-    if (other.is_valid()) return other->get_main_lanes();
+    if (other.is_valid()) {
+        const auto source = road->get_main_lanes(), target = other->get_main_lanes();
+        const bool same_end = (other->get_next() == road) == next;
+        for (int i = 0; i < source.size(); ++i) {
+            if (Ref<PLATEAURnLane>(source[i]).ptr() != &lane) continue;
+            for (int j = 0; j < target.size(); ++j) {
+                if (source.size() == target.size() && j != (same_end ? target.size() - 1 - i : i)) continue;
+                Ref<PLATEAURnLane> candidate = target[j];
+                if (candidate.is_valid() && (target.size() == 1 ||
+                        candidate->get_is_reversed() == (lane.get_is_reversed() != same_end))) lanes.append(candidate);
+            }
+            break;
+        }
+        return lanes;
+    }
     Ref<PLATEAURnIntersection> junction = neighbor;
     if (junction.is_null()) return lanes;
-    const auto edges = junction->get_edges();
+    const auto edges = junction->get_borders();
+    const auto border = forward ? lane.get_next_border() : lane.get_prev_border();
+    if (border.is_null()) return lanes;
     for (int i = 0; i < edges.size(); ++i) {
         Ref<PLATEAURnIntersectionEdge> edge = edges[i];
-        if (edge.is_valid() && edge->get_road() != road) lanes.append_array(edge->get_connected_lanes());
+        if (edge->get_road() == road) continue;
+        auto track = forward ? junction->find_track(border, edge->get_border()) : junction->find_track(edge->get_border(), border);
+        if (track.is_valid()) lanes.append_array(edge->get_connected_lanes());
     }
     return lanes;
 }
 
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_prev_lanes() const {
-    return adjacent_lanes(get_parent_road(), is_reversed_);
+    return adjacent_lanes(*this, false);
 }
 
 TypedArray<PLATEAURnLane> PLATEAURnLane::get_next_lanes() const {
-    return adjacent_lanes(get_parent_road(), !is_reversed_);
+    return adjacent_lanes(*this, true);
 }
 
 void PLATEAURnLane::reverse() {
@@ -1144,10 +1173,12 @@ void PLATEAURnIntersection::build_tracks() {
     // Create track for each pair of borders
     for (int i = 0; i < borders.size(); i++) {
         Ref<PLATEAURnIntersectionEdge> from_edge = borders[i];
+        if (!(from_edge->get_flow_type() & FLOW_INBOUND)) continue;
         for (int j = 0; j < borders.size(); j++) {
             if (i == j) continue;
 
             Ref<PLATEAURnIntersectionEdge> to_edge = borders[j];
+            if (to_edge->get_road() == from_edge->get_road() || !(to_edge->get_flow_type() & FLOW_OUTBOUND)) continue;
 
             Ref<PLATEAURnTrack> track;
             track.instantiate();
@@ -1401,6 +1432,7 @@ int64_t PLATEAURnModel::allocate_id() {
 }
 
 void PLATEAURnModel::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("split_lanes_by_width", "width", "rebuild_tracks"), &PLATEAURnModel::split_lanes_by_width, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("add_road", "road"), &PLATEAURnModel::add_road);
     ClassDB::bind_method(D_METHOD("remove_road", "road"), &PLATEAURnModel::remove_road);
     ClassDB::bind_method(D_METHOD("get_roads"), &PLATEAURnModel::get_roads);

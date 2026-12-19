@@ -25,6 +25,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="split_lanes_by_width">
+			<return type="int" />
+			<param index="0" name="width" type="float" />
+			<param index="1" name="rebuild_tracks" type="bool" default="true" />
+			<description>
+				Return the number of roads split. Use the narrowest section per lane in a continuous group. Single lanes become bidirectional when split. Skip invalid or cyclic groups and groups exceeding 64 lanes. If [param rebuild_tracks] is false, call [method PLATEAURnIntersection.build_tracks] for affected junctions before routing.
+			</description>
+		</method>
 		<method name="add_road">
 			<return type="void" />
 			<param index="0" name="road" type="PLATEAURnRoad" />

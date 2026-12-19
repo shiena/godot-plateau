@@ -1,11 +1,13 @@
 extends SceneTree
 
 const Roads = preload("res://tests/roads.gd")
+const Display = preload("res://addons/plateau/plateau_road_display.gd")
 
 func _init() -> void:
 	var ok := true
 	ok = align_borders() and ok
 	ok = split_lane() and ok
+	ok = split_by_width() and ok
 	print("road edit ok=", ok)
 	quit(0 if ok else 1)
 
@@ -57,3 +59,32 @@ func split_lane() -> bool:
 		road.add_main_lane(part)
 	var saved := reload_model(model).get_roads()[0].get_main_lanes()
 	return ok and saved[0].get_right_way() == saved[1].get_left_way() and lane.get_parent_road() == null
+
+func split_by_width() -> bool:
+	var model := Roads.sample(2)
+	var ok := model.split_lanes_by_width(0.0) == 0 and model.split_lanes_by_width(NAN) == 0
+	ok = ok and model.split_lanes_by_width(2.0) == 2 and model.split_lanes_by_width(2.0) == 0
+	var road := model.get_roads()[0]
+	var east := model.get_roads()[1]
+	ok = ok and road.get_left_lane_count() == 1 and road.get_right_lane_count() == 1
+	ok = ok and road.get_main_lanes()[0].get_next_lanes() == [east.get_main_lanes()[0]]
+	ok = ok and east.get_main_lanes()[1].get_next_lanes() == [road.get_main_lanes()[1]]
+	ok = ok and road.get_main_lanes()[0].get_right_way().is_same_line_reference(road.get_main_lanes()[1].get_right_way())
+	var junction := Roads.sample(3)
+	ok = ok and junction.split_lanes_by_width(2.0) == 3
+	var saved := reload_model(junction)
+	var node := saved.get_intersections()[0]
+	ok = ok and node.get_tracks().size() == 6 and node.get_edges().size() == 6
+	for edge in node.get_edges():
+		ok = ok and edge.get_connected_lanes().size() == 1
+	var west := saved.get_roads()[0].get_main_lanes()
+	ok = ok and west[0].get_next_lanes().size() == 2 and west[1].get_prev_lanes().size() == 2
+	var viewer := Display.new()
+	viewer.regenerate(saved, PackedInt64Array(), Display.Crosswalk.ALL)
+	var mesh := viewer.get_surface(node.id).mesh
+	ok = ok and mesh.get_faces().size() > 0 and mesh.get_aabb().size.x <= 4.01
+	viewer.free()
+	ok = ok and saved.split_lanes_by_width(1.0, false) == 3
+	ok = ok and node.get_tracks().is_empty() and node.get_edges().size() == 12
+	node.build_tracks()
+	return ok and node.get_tracks().size() == 24

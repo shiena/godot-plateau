@@ -545,6 +545,8 @@ public:
     PLATEAURnModel();
     ~PLATEAURnModel();
 
+    int split_lanes_by_width(float width, bool rebuild_tracks = true);
+
     // Roads
     void add_road(const Ref<PLATEAURnRoad> &road);
     void remove_road(const Ref<PLATEAURnRoad> &road);

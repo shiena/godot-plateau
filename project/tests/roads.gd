@@ -54,5 +54,12 @@ func _init() -> void:
 			connected += 1
 		ok = ok and not road.gml_id.is_empty()
 	ok = ok and connected > 0
+	var split := real.split_lanes_by_width(3.0)
+	var edited := PLATEAURnModel.deserialize(bytes_to_var(var_to_bytes(real.serialize())))
+	ok = ok and split > 0 and edited.get_road_count() == real.get_road_count()
+	for junction_node in edited.get_intersections():
+		for edge in junction_node.get_borders():
+			ok = ok and edge.get_connected_lanes().size() == 1
+	print("roads split=", split)
 	print("roads=",real.get_road_count()," connected=",connected," junctions=",real.get_intersection_count()," ok=",ok)
 	quit(0 if ok else 1)
