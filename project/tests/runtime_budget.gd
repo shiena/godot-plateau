@@ -50,11 +50,12 @@ func _run() -> void:
 	ok = ok and city.usage().nodes == 0 and city.get_child_count() == 0
 	# Cancel requests after dispatch but before the main thread can poll them.
 	if city.threaded_loading:
-		city.update_position(city.bounds(city.catalog.tiles[0]).get_center())
-		city.step()
-		ok = ok and city.diagnostics().reading.size() == 2
-		city.clear_tiles()
-		ok = await _settled(city, 0) and ok
+		for index in [0, 2, 0]:
+			city.update_position(city.bounds(city.catalog.tiles[index]).get_center())
+			city.step()
+			ok = ok and city.diagnostics().reading.size() == 2
+			city.clear_tiles()
+			ok = await _settled(city, 0) and ok
 	print("peak=", peak, " released=", refs.size(), " ok=", ok)
 	city.free()
 	quit(0 if ok else 1)

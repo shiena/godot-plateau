@@ -158,7 +158,29 @@ class TilePlanner:
 				break
 
 
-## Only the scheduler owns worker handles. Its queues stay on the main thread.
+## Use a short-lived thread for resource loading. Pooled loads retained
+## renderer resources across repeated visits in the Godot 4.8 OpenGL test.
+class TileRead:
+	var path: String
+	var _worker := Thread.new()
+
+	func _init(file: String) -> void:
+		path = file
+
+	func start() -> bool:
+		return _worker.start(_load_scene.bind(path)) == OK
+
+	static func _load_scene(file: String) -> PackedScene:
+		return ResourceLoader.load(file, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+
+	func running() -> bool:
+		return _worker.is_alive()
+
+	func finish() -> PackedScene:
+		return _worker.wait_to_finish() as PackedScene
+
+
+## The scheduler owns the read jobs and cleanup task handles. Its queues stay on the main thread.
 class TileScheduler:
 	var pending := {}
 	var ready := {}
@@ -177,7 +199,7 @@ class TileScheduler:
 
 	func finish() -> void:
 		for task in pending.values():
-			task.worker.wait_to_finish()
+			task.finish()
 		pending.clear()
 		ready.clear()
 		for task in disposals:
@@ -195,16 +217,12 @@ class TileScheduler:
 			discard.append_array(ready.values())
 		ready.clear()
 
-	static func _load_scene(path: String) -> PackedScene:
-		return ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
-
 	func poll(city: Node3D) -> void:
 		for key in pending.keys():
-			var task: Dictionary = pending[key]
-			var worker: Thread = task.worker
-			if worker.is_alive():
+			var task: TileRead = pending[key]
+			if task.running():
 				continue
-			var packed = worker.wait_to_finish()
+			var packed := task.finish()
 			pending.erase(key)
 			if _planner.wanted.has(key) and city.tile_path(_planner.wanted[key]) == task.path:
 				ready[key] = packed
@@ -242,9 +260,9 @@ class TileScheduler:
 					continue
 				large_busy = true
 			var path: String = city.tile_path(_planner.wanted[key])
-			var worker := Thread.new()
-			if FileAccess.file_exists(path) and worker.start(_load_scene.bind(path)) == OK:
-				pending[key] = {"path":path,"worker":worker}
+			var task := TileRead.new(path)
+			if FileAccess.file_exists(path) and task.start():
+				pending[key] = task
 			else:
 				ready[key] = null
 
