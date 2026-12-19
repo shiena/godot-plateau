@@ -17,7 +17,7 @@ static func meshes(nodes: Array, package := "", lod := -1) -> Array[MeshInstance
 			var in_package := package.is_empty()
 			var in_lod := lod < 0
 			while node:
-				var filename := str(node.get_meta("plateau_source_gml",node.name)).get_file()
+				var filename := str(node.get_meta("plateau_gml_path",node.name)).get_file()
 				in_package = in_package or ("_"+package+"_") in ("_"+filename+"_")
 				in_lod = in_lod or node.name == "LOD%d" % lod
 				node = node.get_parent()

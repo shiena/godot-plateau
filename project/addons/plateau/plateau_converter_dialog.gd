@@ -380,14 +380,14 @@ static func create_dialog() -> AcceptDialog:
 	# Connect mesh code buttons
 	mesh_select_all_btn.pressed.connect(func():
 		for child in mesh_grid.get_children():
-			if child is CheckBox:
+			if child is CheckBox and child.visible:
 				child.button_pressed = true
 		_update_mesh_info_label(dialog)
 	)
 
 	mesh_deselect_all_btn.pressed.connect(func():
 		for child in mesh_grid.get_children():
-			if child is CheckBox:
+			if child is CheckBox and child.visible:
 				child.button_pressed = false
 		_update_mesh_info_label(dialog)
 	)
@@ -987,7 +987,9 @@ static func _clear_mesh_code_grid(dialog: AcceptDialog) -> void:
 
 	if mesh_grid:
 		for child in mesh_grid.get_children():
+			mesh_grid.remove_child(child)
 			child.queue_free()
+		dialog.find_child("AreaMap",true,false).rebuild()
 
 	if mesh_info_label:
 		mesh_info_label.text = "Select a dataset to see available mesh codes"
@@ -1038,13 +1040,19 @@ static func _update_mesh_code_grid(dialog: AcceptDialog, source, package_flags: 
 		check.text = mesh_code
 		check.button_pressed = true
 		check.set_meta("mesh_code", mesh_code)
-		check.toggled.connect(func(_pressed): _update_mesh_info_label(dialog))
+		check.toggled.connect(func(_pressed):
+			if not dialog.has_meta("mesh_label_pending"):
+				dialog.set_meta("mesh_label_pending", true)
+				_update_mesh_info_label.call_deferred(dialog))
 		mesh_grid.add_child(check)
 	dialog.find_child("AreaMap",true,false).rebuild()
 	_update_mesh_info_label(dialog)
 
 
 static func _update_mesh_info_label(dialog: AcceptDialog) -> void:
+	if not is_instance_valid(dialog):
+		return
+	dialog.remove_meta("mesh_label_pending")
 	var mesh_grid: GridContainer = dialog.find_child("MeshCodeGrid", true, false)
 	var mesh_info_label: Label = dialog.find_child("MeshInfoLabel", true, false)
 

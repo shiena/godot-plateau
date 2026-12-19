@@ -113,6 +113,15 @@ func _export() -> bool:
 
 func _map() -> bool:
 	const Converter = preload("res://addons/plateau/plateau_converter_dialog.gd")
+	const Writer = preload("res://addons/plateau/plateau_tile_writer.gd")
+	var options := PLATEAUMeshExtractOptions.new()
+	var rules := {"tran":[2,3,false]}
+	Writer.apply_options(options,"53392642_tran_6697_op.gml",rules,[0,1,true])
+	if options.min_lod != 2 or options.max_lod != 3 or options.export_appearance:
+		return false
+	Writer.apply_options(options,"53392642_bldg_6697_op.gml",rules,[0,1,true])
+	if options.min_lod != 0 or options.max_lod != 1 or not options.export_appearance:
+		return false
 	var dialog := Converter.create_dialog()
 	var grid: GridContainer = dialog.find_child("MeshCodeGrid",true,false)
 	var area = dialog.find_child("AreaMap",true,false)
@@ -183,6 +192,9 @@ func _adjust() -> bool:
 		mi.set_meta("city_object_type",PLATEAUMeshData.COT_Road)
 		mi.set_meta("attributes",{"road":{"class":str(i)}})
 		parent.add_child(mi)
+	parent.set_meta("plateau_gml_path","53392642_tran_6697_op.gml")
+	if Adjust.meshes([parent],"tran").size() != 2 or not Adjust.meshes([parent],"bldg").is_empty():
+		return false
 	var group := Adjust.regroup(parent.get_children(),parent.global_transform,2)
 	root.add_child(group)
 	var merged := group.get_child(0) as MeshInstance3D
