@@ -7,6 +7,7 @@
 #include <citygml/citygmllogger.h>
 #include <cmath>
 #include <plateau/dataset/gml_file.h>
+#include <plateau/granularity_convert/granularity_converter.h>
 #include <plateau/geometry/geo_reference.h>
 #include <unordered_set>
 #include <unordered_map>
@@ -408,15 +409,22 @@ TypedArray<PLATEAUMeshData> PLATEAUCityModel::extract_meshes(const Ref<PLATEAUMe
     ERR_FAIL_COND_V_MSG(!is_loaded_ || city_model_ == nullptr, result, "CityModel not loaded.");
     ERR_FAIL_COND_V_MSG(options.is_null(), result, "MeshExtractOptions is null.");
 
+    return extract_native(options->get_native(), false);
+}
+
+TypedArray<PLATEAUMeshData> PLATEAUCityModel::extract_native(
+        plateau::polygonMesh::MeshExtractOptions native_options, bool by_material) {
+    TypedArray<PLATEAUMeshData> result;
+    ERR_FAIL_COND_V(is_processing() || !is_loaded_ || !city_model_, result);
     try {
-        // Get native options
-        plateau::polygonMesh::MeshExtractOptions native_options = options->get_native();
         native_options.epsg_code = source_epsg_;
-
-        // Extract meshes
         auto model = plateau::polygonMesh::MeshExtractor::extract(*city_model_, native_options);
-
         ERR_FAIL_COND_V_MSG(!model, result, "Failed to extract meshes.");
+        if (by_material) {
+            using namespace plateau::granularityConvert;
+            GranularityConvertOption mode(ConvertGranularity::MaterialInPrimary, native_options.grid_count_of_side);
+            *model = GranularityConverter().convert(*model, mode);
+        }
 
         // Convert each root node
         for (size_t i = 0; i < model->getRootNodeCount(); i++) {
@@ -429,6 +437,7 @@ TypedArray<PLATEAUMeshData> PLATEAUCityModel::extract_meshes(const Ref<PLATEAUMe
 
         UtilityFunctions::print("Extracted ", result.size(), " root nodes");
     } catch (const std::exception &e) {
+        result.clear();
         UtilityFunctions::printerr("Exception extracting meshes: ", String(e.what()));
     }
 

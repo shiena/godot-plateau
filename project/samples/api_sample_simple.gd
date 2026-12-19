@@ -301,25 +301,22 @@ func _convert_granularity(target_granularity: int) -> void:
 	var converter = PLATEAUGranularityConverter.new()
 	converter.grid_count = 1
 
-	# Detect current granularity
-	var typed_array: Array[PLATEAUMeshData] = []
-	for md in current_mesh_data:
-		typed_array.append(md)
-
-	var current_granularity = PLATEAUGranularityConverter.detect_granularity(typed_array)
-	_log("Current granularity (detected): " + granularity_names[current_granularity])
-
 	var start_time = Time.get_ticks_msec()
-	var converted = converter.convert(typed_array, target_granularity)
+	var converted: Array[PLATEAUMeshData] = []
+	converted = converter.convert(city_model, pending_options, target_granularity)
+	if converted.is_empty():
+		_hide_loading()
+		return
+	var flat := PLATEAUUtils.flatten_mesh_data(converted)
 	var convert_time = Time.get_ticks_msec() - start_time
 
 	_log("Convert time: " + str(convert_time) + " ms")
 	_log("Before: " + str(current_mesh_data.size()) + " meshes")
-	_log("After: " + str(converted.size()) + " meshes")
+	_log("After: " + str(flat.size()) + " meshes")
 
 	# Update current mesh data
 	_clear_meshes()
-	current_mesh_data = Array(converted)
+	current_mesh_data = flat
 
 	# Update options with new granularity
 	if pending_options != null:

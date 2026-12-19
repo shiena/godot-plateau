@@ -4,14 +4,10 @@
 		Converts mesh granularity between different levels.
 	</brief_description>
 	<description>
-		PLATEAUGranularityConverter converts meshes between different granularity levels: atomic (individual parts), primary (whole features), and area (merged regions).
+		Re-extracts geometry from a loaded city model. Returns the LOD hierarchy and leaves the supplied options unchanged.
 		[codeblock]
 		var converter = PLATEAUGranularityConverter.new()
-		# Combine atomic parts into primary features
-		var primary_meshes = converter.convert(atomic_mesh_array, PLATEAUGranularityConverter.CONVERT_GRANULARITY_PRIMARY)
-		# Merge into area with grid subdivision
-		converter.grid_count = 4
-		var area_meshes = converter.convert(mesh_array, PLATEAUGranularityConverter.CONVERT_GRANULARITY_AREA)
+		var buildings = converter.convert(model, options, PLATEAUGranularityConverter.CONVERT_GRANULARITY_PRIMARY)
 		[/codeblock]
 	</description>
 	<tutorials>
@@ -19,19 +15,10 @@
 	<methods>
 		<method name="convert">
 			<return type="PLATEAUMeshData[]" />
-			<param index="0" name="mesh_data_array" type="PLATEAUMeshData[]" />
-			<param index="1" name="target_granularity" type="int" />
-			<description>
-				Convert mesh data to the specified granularity level. Returns array of converted [PLATEAUMeshData].
-				[b]Note:[/b] This method is not supported on mobile platforms (Android/iOS).
-			</description>
-		</method>
-		<method name="detect_granularity" qualifiers="static">
-			<return type="int" />
-			<param index="0" name="mesh_data_array" type="PLATEAUMeshData[]" />
-			<description>
-				Detect the current granularity of the mesh data (best guess based on structure).
-			</description>
+			<param index="0" name="model" type="PLATEAUCityModel" />
+			<param index="1" name="options" type="PLATEAUMeshExtractOptions" />
+			<param index="2" name="target_granularity" type="int" />
+			<description>Uses native source geometry to preserve per-face identity, materials and attributes.</description>
 		</method>
 	</methods>
 	<members>

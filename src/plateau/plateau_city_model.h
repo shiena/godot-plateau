@@ -230,6 +230,9 @@ private:
     // Material cache to share identical materials across submeshes (reduces RID count)
     mutable HashMap<String, Ref<StandardMaterial3D>> material_cache_;
 
+    friend class PLATEAUGranularityConverter;
+    TypedArray<PLATEAUMeshData> extract_native(plateau::polygonMesh::MeshExtractOptions options, bool by_material);
+
     // Native source geometry is retained for one GML. No Godot resources live in this index.
     std::shared_ptr<plateau::polygonMesh::Model> indexed_model_;
     std::vector<std::pair<size_t, size_t>> indexed_nodes_;
