@@ -120,7 +120,9 @@ def main():
         if args.road_detail:
             run(args.godot, project, env, "road_detail", "ok=true", *args.road_detail)
         run_editor(args.godot, project, env)
-    print(f"{len(TESTS) + 1 + int(bool(args.road_detail))} regression tests passed")
+        # The editor imports CSV dictionaries into Translation resources.
+        run(args.godot, project, env, "localization", "localization ok=true")
+    print(f"{len(TESTS) + 2 + int(bool(args.road_detail))} regression tests passed")
 
 
 if __name__ == "__main__":

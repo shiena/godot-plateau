@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://b7yi2bsemyhm3"
+
+[deps]
+
+files=["res://addons/plateau/localization/attributes.ja.translation", "res://addons/plateau/localization/attributes.en.translation"]
+
+source_file="res://addons/plateau/localization/attributes.csv"
+dest_files=["res://addons/plateau/localization/attributes.ja.translation", "res://addons/plateau/localization/attributes.en.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

@@ -1,6 +1,7 @@
 # Godot auto generated files
 *.gen.*
 .godot/
+project/**/*.translation
 
 # Ignore library files but not the gdextension file
 project/bin/*
