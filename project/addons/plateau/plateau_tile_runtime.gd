@@ -185,6 +185,7 @@ class TileScheduler:
 	var pending := {}
 	var ready := {}
 	var disposals: Array[int] = []
+	var peak_jobs := 0
 	var discard := []
 
 	var _state: TileState
@@ -266,6 +267,7 @@ class TileScheduler:
 			var task := TileRead.new(path)
 			if FileAccess.file_exists(path) and task.start():
 				pending[key] = task
+				peak_jobs = maxi(peak_jobs, active_count())
 			else:
 				ready[key] = null
 
@@ -288,6 +290,7 @@ class TileScheduler:
 			var task := WorkerThreadPool.add_task(_drop_references.bind(batch), false, "PLATEAU tile cleanup")
 			if task >= 0:
 				disposals.append(task)
+				peak_jobs = maxi(peak_jobs, active_count())
 			else:
 				_drop_references(batch)
 
@@ -523,6 +526,7 @@ func diagnostics() -> Dictionary:
 	result["disposing"] = not _jobs.disposals.is_empty()
 	result["disposal_tasks"] = _jobs.disposals.size()
 	result["active_jobs"] = _jobs.active_count()
+	result["peak_jobs"] = _jobs.peak_jobs
 	return result
 
 func _service_workers() -> void:
@@ -543,7 +547,12 @@ func step() -> void:
 	# A packed tile is indivisible. Avoid stacking large subtree deletion
 	# and instantiation in one frame, even when a reader finishes early.
 	if retiring < LARGE_TILE_NODES:
+		var waiting := _jobs.ready.size()
 		_scene.integrate_next(self)
+		# Refill the released read slot before rendering this frame.
+		if threaded_loading and not _dirty and _jobs.ready.size() < waiting:
+			_jobs.request(self, retiring)
+
 func tile_path(tile: Dictionary) -> String:
 	return scene_file_path.get_base_dir().path_join(directory).path_join(tile.address + ".scn")
 

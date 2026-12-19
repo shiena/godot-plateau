@@ -27,6 +27,7 @@ var peak_nodes := 0
 var peak_tiles := 0
 var peak_jobs := 0
 var job_limit := 0
+var verify_attributes := false
 var overview_tiles := 0
 var video := 0
 var max_frame_usec := 0
@@ -43,7 +44,16 @@ func _ids(block: Node) -> Dictionary:
 				var id: String = ids[key]
 				if result.has(id):
 					ok = false
-				result[id] = true
+				if verify_attributes:
+					var record: Dictionary = mi.get_meta("plateau_features", {}).get(id, {})
+					if mi.get_meta("gml_id", "") == id:
+						record = {"city_object_type":mi.get_meta("city_object_type", 0),
+							"attributes":mi.get_meta("attributes", {})}
+					if not record.has("city_object_type"):
+						ok = false
+					result[id] = hash([record.get("city_object_type"), record.get("attributes", {})])
+				else:
+					result[id] = true
 	return result
 
 func _overview_visible() -> bool:
@@ -64,6 +74,9 @@ func _settled(usage: Dictionary) -> bool:
 		return false
 	if city.has_method("diagnostics"):
 		var d: Dictionary = city.diagnostics()
+		if job_limit:
+			peak_jobs = maxi(peak_jobs, d.get("peak_jobs", 0))
+			ok = ok and peak_jobs <= job_limit
 		return d.wanted == d.resident.size() and d.failed == 0
 	# Legacy embedded entries predate the public diagnostics API.
 	return city._loaded.size() == city._wanted.size() and city._loaded.has_all(city._wanted.keys())
@@ -111,9 +124,6 @@ func _move(target: Vector3, returning := false) -> void:
 					first_visible = post_draw - started
 					break
 		peak_tiles = maxi(usage.tiles, peak_tiles)
-		if job_limit:
-			peak_jobs = maxi(peak_jobs, city.diagnostics().active_jobs)
-			ok = ok and peak_jobs <= job_limit
 		peak_nodes = maxi(usage.nodes, peak_nodes)
 		video = maxi(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED))
 		ok = ok and peak_tiles <= city.max_tiles and peak_nodes <= city.max_nodes and usage.failed == 0
@@ -139,11 +149,11 @@ func _move(target: Vector3, returning := false) -> void:
 	for block in city.get_children():
 		if block.visible:
 			var key := str(block.name)
-			if not features.has(key):
+			if verify_attributes or not features.has(key):
 				features[key] = _ids(block)
 			for id in features[key]:
 				ok = ok and not ids.has(id)
-				ids[id] = true
+				ids[id] = features[key][id]
 	if reference.is_empty():
 		reference = ids
 	ok = ok and ids.size() == 106588 and ids == reference and city.usage().retiring == 0
@@ -154,10 +164,11 @@ func _move(target: Vector3, returning := false) -> void:
 func _run() -> void:
 	var started := Time.get_ticks_msec()
 	var args := OS.get_cmdline_user_args()
+	verify_attributes = "--verify-attributes" in args
 	var path := args[0]
 	city = load(path).instantiate()
 	if "--current-runtime" in args:
-		var writer := preload("res://addons/plateau/plateau_tile_writer.gd")
+		var writer = load("res://addons/plateau/plateau_tile_writer.gd")
 		if writer.refresh_runtime(city) != OK:
 			city.free()
 			quit(1)
@@ -189,10 +200,23 @@ func _run() -> void:
 	RenderingServer.frame_post_draw.connect(func(): post_draw = Time.get_ticks_usec())
 	camera.far = 20000
 	camera.rotation_degrees.x = -85
-	var geo := PLATEAUGeoReference.new()
-	geo.zone_id = city.get_meta("plateau_zone_id")
-	geo.reference_point = city.get_meta("plateau_reference_point")
-	var station := geo.project(Vector3(35.6909,139.7003,55))
+	var station := Vector3.INF
+	for arg in args:
+		if arg.begins_with("--station-local="):
+			var local := arg.trim_prefix("--station-local=").split_floats(",")
+			if local.size() == 3:
+				station = Vector3(local[0], local[1], local[2])
+	var sdk := ClassDB.class_exists("PLATEAUGeoReference")
+	print("sdk=", sdk)
+	if not station.is_finite() and sdk:
+		var geo = ClassDB.instantiate("PLATEAUGeoReference")
+		geo.zone_id = city.get_meta("plateau_zone_id")
+		geo.reference_point = city.get_meta("plateau_reference_point")
+		station = geo.project(Vector3(35.6909,139.7003,55))
+	if not station.is_finite():
+		push_error("Without the SDK, pass --station-local=x,y,z in entry-local coordinates.")
+		quit(1)
+		return
 	var overview := station + Vector3.UP * 6500
 	print("station=", station, " generation=",city.directory)
 	await _move(overview)
@@ -227,6 +251,8 @@ func _run() -> void:
 		if job_limit:
 			print("peak_jobs=", peak_jobs, " limit=", job_limit)
 		print("read_retries=", city.diagnostics().retries)
+	if verify_attributes:
+		print("checked_attributes=", reference.size(), " hash=", hash(reference))
 	city.free()
 	clock.free()
 	camera.free()
