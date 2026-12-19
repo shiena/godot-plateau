@@ -140,3 +140,23 @@ func apply_history(delta: Dictionary) -> void:
 		data[table].merge(delta.rows[table], true)
 	_dirty = delta.ids
 	network_data = var_to_bytes(data)
+
+func refresh_paint() -> void:
+	if model:
+		regenerate(model)
+		network_changed.emit()
+
+func crossing_plan(id: int, start: bool, end: bool, large_only: bool) -> Dictionary:
+	var plan := crossings.duplicate()
+	for road in model.get_roads():
+		if id and id != road.id:
+			continue
+		var large := road.get_main_lane_count() >= 2 and road.get_merged_side_way(true).calc_length() >= 30.0
+		for next in [false, true]:
+			var key := Vector2i(road.id,int(next))
+			var neighbor := road.get_next() if next else road.get_prev()
+			if neighbor is PLATEAURnIntersection and (large if large_only else (end if next else start)):
+				plan[key] = true
+			else:
+				plan.erase(key)
+	return plan

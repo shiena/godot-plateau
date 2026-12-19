@@ -37,6 +37,8 @@ func _history() -> bool:
 	node.network_data = var_to_bytes(Roads.sample(2).serialize())
 	root.add_child(node)
 	var before := node.network_data
+	if node.crossing_plan(0, true, true, false).size():
+		return false
 	var draft := node.editable_copy()
 	var roads := draft.get_roads()
 	var other := node.get_surface(roads[1].id).mesh

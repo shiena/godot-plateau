@@ -9,6 +9,8 @@ const Operations = preload("plateau_road_operations.gd")
 const Profile = preload("plateau_road_profile.gd")
 var extension := preload("plateau_road_extend.gd").new()
 var path_tools := preload("plateau_road_paths.gd").new()
+var start_crossing := CheckBox.new()
+var end_crossing := CheckBox.new()
 var section := HFlowContainer.new()
 var section_values := []
 var plugin: EditorPlugin
@@ -214,6 +216,8 @@ func choose(id: int) -> void:
 	_select_road(item as PLATEAURnRoad)
 	_sync_section(road)
 	path_tools.sync(item)
+	start_crossing.button_pressed = road != null and layer.crossings.has(Vector2i(id,0))
+	end_crossing.button_pressed = road != null and layer.crossings.has(Vector2i(id,1))
 	ids.visible = item != null
 	ids.text = ", ".join(item.get_gml_ids()) if item else ""
 	ids.tooltip_text = ids.text
@@ -523,6 +527,32 @@ func _setup_operations() -> void:
 	tabs.add_child(path_tools)
 	extension.setup(self)
 	tabs.add_child(extension)
+	var markings := HFlowContainer.new()
+	markings.name = "Paint"
+	tabs.add_child(markings)
+	start_crossing.text = "Start"
+	end_crossing.text = "End"
+	markings.add_child(start_crossing)
+	markings.add_child(end_crossing)
+	_button(markings, "ApplyCrossings", "Apply crossings", _paint.bind("selected"))
+	_button(markings, "LargeOnly", "Large roads only", _paint.bind("large"))
+	_button(markings, "AllCrossings", "All roads", _paint.bind("all"))
+	_button(markings, "ClearCrossings", "Clear all", _paint.bind("none"))
+
+func _paint(mode: String) -> void:
+	if mode == "selected" and not _road():
+		return
+	var plan := layer.crossing_plan(layer.selected_id if mode == "selected" else 0,
+		start_crossing.button_pressed if mode == "selected" else mode == "all",
+		end_crossing.button_pressed if mode == "selected" else mode == "all", mode == "large")
+	if plan == layer.crossings:
+		return
+	var history := plugin.get_undo_redo()
+	history.create_action("PLATEAU crossings", UndoRedo.MERGE_DISABLE, layer)
+	history.add_do_property(layer, "crossings", plan)
+	history.add_undo_property(layer, "crossings", layer.crossings)
+	history.commit_action()
+
 
 func _sync_section(road: PLATEAURnRoad) -> void:
 	tabs.set_tab_disabled(section.get_index(), road == null)

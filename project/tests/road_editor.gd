@@ -109,6 +109,8 @@ func _run() -> void:
 	ok = ok and target.network_data == before
 	viewport.free()
 	panel.choose(target.model.get_intersections()[0].id)
+	panel._paint("all")
+	ok = ok and target.crossings.size() == 3 and history.undo() and target.crossings.is_empty()
 	var fork := target.network_data
 	var tool_paths = panel.path_tools
 	for i in tool_paths.entries.size():

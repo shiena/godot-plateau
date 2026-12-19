@@ -8,7 +8,12 @@ var pavement := StandardMaterial3D.new()
 var paint := StandardMaterial3D.new()
 var sidewalk := StandardMaterial3D.new()
 var _instances := {}
-var _crossings := {}
+@export_storage var crossings := {}:
+	set(value):
+		crossings = value
+		if is_node_ready() and has_method("refresh_paint"):
+			call("refresh_paint")
+
 
 func _init() -> void:
 	sidewalk.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -22,9 +27,9 @@ func get_surface(id: int) -> MeshInstance3D:
 func set_crossing(road_id: int, at_end: bool, present: bool) -> void:
 	var key := Vector2i(road_id, int(at_end))
 	if present:
-		_crossings[key] = true
+		crossings[key] = true
 	else:
-		_crossings.erase(key)
+		crossings.erase(key)
 
 func regenerate(model: PLATEAURnModel, selected := PackedInt64Array(), mode := Crosswalk.EXISTING) -> void:
 	var affected := {}
@@ -68,6 +73,46 @@ static func _stations(left: PLATEAURnWay, right: PLATEAURnWay) -> Array:
 	result.sort()
 	return result
 
+static func _paint_lane(road: PLATEAURnRoad, lane: PLATEAURnLane, paint_points: PackedVector3Array) -> void:
+	var lift := Vector3.UP * 0.025
+	for side: PLATEAURnWay in [lane.get_left_way(), lane.get_right_way()]:
+		var dashed := false
+		var skip := false
+		for other in road.get_main_lanes():
+			if lane == other:
+				continue
+			if side.is_same_line_reference(other.get_left_way()) or side.is_same_line_reference(other.get_right_way()):
+				dashed = lane.get_is_reversed() == other.get_is_reversed()
+				skip = road.get_main_lanes().find(other) < road.get_main_lanes().find(lane)
+		if skip:
+			continue
+		var count := maxi(1, ceili(side.calc_length()/3.0))
+		for i in count:
+			var a := side.get_lerp_point(float(i)/count)+lift
+			var b := side.get_lerp_point((i+(0.55 if dashed else 1.0))/count)+lift
+			var width := a.direction_to(b).cross(Vector3.UP)*0.065
+			_quad(paint_points,a-width,a+width,b-width,b+width)
+	for end in [true, false]:
+		if not end and road.get_main_lane_count() > 1:
+			continue
+		var next: bool = end != lane.get_is_reversed()
+		if not (road.get_next() if next else road.get_prev()) is PLATEAURnIntersection:
+			continue
+		var a := lane.get_left_way().get_lerp_point(float(end))
+		var b := lane.get_right_way().get_lerp_point(float(end))
+		var mid := a.lerp(b,0.5)
+		var pos := 0.9 if end else 0.1
+		var back := mid.direction_to(lane.get_left_way().get_lerp_point(pos).lerp(lane.get_right_way().get_lerp_point(pos),0.5))
+		var length := lane.get_left_way().calc_length()
+		var shift := back * minf(3.6, length*0.35) + lift
+		_quad(paint_points,a+shift,b+shift,a+shift+back*0.25,b+shift+back*0.25)
+		if length > 13 and lane.calc_width() > 1.5:
+			var tip := mid+shift+back
+			var side := a.direction_to(b)
+			var base := tip+back
+			_triangle(paint_points,tip,base-side*0.5,base+side*0.5)
+			_quad(paint_points,base-side*0.12,base+side*0.12,base+back*1.4-side*0.12,base+back*1.4+side*0.12)
+
 func _update_road(road: PLATEAURnRoad, mode: Crosswalk) -> void:
 	var roadbed := PackedVector3Array()
 	var markings := PackedVector3Array()
@@ -85,16 +130,14 @@ func _update_road(road: PLATEAURnRoad, mode: Crosswalk) -> void:
 			var c := left.get_lerp_point(finish)
 			var d := right.get_lerp_point(finish)
 			_quad(roadbed,a,b,c,d)
-			var lift := Vector3.UP*0.02
-			_quad(markings,a+lift,a+(b-a).normalized()*0.1+lift,c+lift,c+(d-c).normalized()*0.1+lift)
-			_quad(markings,b+lift,b+(a-b).normalized()*0.1+lift,d+lift,d+(c-d).normalized()*0.1+lift)
+		_paint_lane(road, lane, markings)
 		for at_end in [false,true]:
 			var neighbor := road.get_next() if at_end else road.get_prev()
 			if not neighbor is PLATEAURnIntersection:
 				continue
 			if mode != Crosswalk.EXISTING:
 				set_crossing(road.id,at_end,mode == Crosswalk.ALL)
-			if not _crossings.has(Vector2i(road.id,int(at_end))):
+			if not crossings.has(Vector2i(road.id,int(at_end))):
 				continue
 			var t := 1.0 if at_end != lane.get_is_reversed() else 0.0
 			var l := left.get_lerp_point(t)
