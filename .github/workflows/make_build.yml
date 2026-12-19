@@ -142,6 +142,10 @@ jobs:
         run: |
           scons target=${{ matrix.target-type }} platform=${{ matrix.target.platform }} arch=${{ matrix.target.arch }} skip_tests=yes
 
+      - name: Verify the Windows extension in Godot
+        if: ${{ matrix.target.platform == 'windows' && matrix.target-type == 'template_debug' }}
+        uses: ./.github/actions/godot-tests
+
       - name: Save .scons_cache
         uses: ./godot-cpp/.github/actions/godot-cache-save
         with:

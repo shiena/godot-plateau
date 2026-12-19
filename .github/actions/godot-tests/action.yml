@@ -1,0 +1,17 @@
+name: Godot regression tests
+description: Exercise the freshly built Windows extension in a temporary project.
+runs:
+  using: composite
+  steps:
+    - name: Run headless tests with Godot 4.5.1
+      shell: pwsh
+      run: |
+        $url = "https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_win64.exe.zip"
+        $zip = Join-Path $env:RUNNER_TEMP "godot.zip"
+        $dir = Join-Path $env:RUNNER_TEMP "godot"
+        Invoke-WebRequest -Uri $url -OutFile $zip
+        if ((Get-FileHash -LiteralPath $zip).Hash -ne "DEFCCC78669E644861B4247626B01AE362CD9F23975EDF19C8BFD2EB1F6A1783") {
+          throw "Unexpected Godot archive checksum"
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        python -X utf8 run_godot_tests.py "$dir/Godot_v4.5.1-stable_win64_console.exe"
