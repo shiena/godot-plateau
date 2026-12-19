@@ -25,10 +25,15 @@ jobs:
 
       - name: Validate and normalize version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          INPUT_VERSION="${{ inputs.version }}"
           # Strip leading 'v' for comparison
           VERSION="${INPUT_VERSION#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Expected a version such as v1.0.0 or v1.0.0-rc.1"
+            exit 1
+          fi
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
 
           # Get latest tag (sorted by version)
@@ -132,8 +137,8 @@ jobs:
           # Remove entire libplateau build directory to force full rebuild
           # SCons cache may have cmake markers but not the actual built libraries
           rm -rf build/*/libplateau build/*/*/libplateau 2>/dev/null || true
-          # Clean stale library files from project/addons (may be restored from cache)
-          find project/addons/plateau -type f \( -name "*.dll" -o -name "*.so" -o -name "*.dylib" -o -name "*.exp" -o -name "*.lib" \) -delete 2>/dev/null || true
+          # bin also contains tracked libraries from previous releases.
+          find bin project/addons/plateau -type f \( -name "*.dll" -o -name "*.so" -o -name "*.dylib" -o -name "*.exp" -o -name "*.lib" \) -delete
 
       - name: Build GDExtension
         shell: sh
@@ -162,8 +167,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: godot-plateau-${{ matrix.target.platform }}-${{ matrix.target.arch }}-${{ matrix.target-type }}
+          if-no-files-found: error
           path: |
-            ${{ github.workspace }}/bin/**
+            bin/**/*.dll
+            bin/**/*.so
+            bin/**/*.dylib
 
   release:
     needs: [prepare, build]
@@ -195,14 +203,14 @@ jobs:
           echo "Copying libraries..."
           for artifact_dir in artifacts/godot-plateau-*/; do
             echo "Processing: $artifact_dir"
-            cp -rv "$artifact_dir"/* project/addons/plateau/ 2>/dev/null || true
+            cp -rv "$artifact_dir"/. project/addons/plateau/
           done
 
           # Show final structure
           echo "Final addons/plateau structure:"
           find project/addons/plateau -type f \( -name "*.dll" -o -name "*.so" -o -name "*.dylib" \)
 
-      - name: Commit and push
+      - name: Commit the prepared SDK
         run: |
           VERSION="${{ needs.prepare.outputs.version }}"
 
@@ -215,21 +223,25 @@ jobs:
           # Commit
           git commit -m "chore: release v${VERSION}"
 
+      - name: Assemble and verify both release ZIPs
+        run: python3 scripts/package_release.py --version "${{ needs.prepare.outputs.version }}"
+
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: build/release/*.zip
+          if-no-files-found: error
+
+      - name: Push release commit and tag
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
           # Push to main
           git push origin HEAD:main
 
           # Create and push tag
           git tag "v${VERSION}"
           git push origin "v${VERSION}"
-
-      - name: Create release archive
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-
-          # Create zip with toplevel directory for Asset Library
-          mkdir godot-plateau
-          cp -r project/addons godot-plateau/
-          zip -r "godot-plateau-v${VERSION}.zip" godot-plateau/
 
       - name: Generate changelog
         uses: orhun/git-cliff-action@v4
@@ -248,7 +260,8 @@ jobs:
           gh release create "v${VERSION}" \
             --title "Release v${VERSION}" \
             --notes-file CHANGELOG.md \
-            "godot-plateau-v${VERSION}.zip"
+            "build/release/godot-plateau-v${VERSION}.zip" \
+            "build/release/godot-plateau-demo-v${VERSION}.zip"
 
       - name: Delete intermediate artifacts
         uses: geekyeggo/delete-artifact@v5

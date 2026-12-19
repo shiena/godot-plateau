@@ -7,6 +7,13 @@ permissions:
   contents: read
 
 jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the add-on and demo ZIPs from a clean checkout
+        run: python3 scripts/package_release.py
+
   windows:
     runs-on: windows-2022
     steps:

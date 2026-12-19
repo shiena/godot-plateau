@@ -9,6 +9,17 @@
   国土交通省が提供する3D都市モデル（CityGML）をGodotで利用できます。
 </p>
 
+## リリース版を使う
+
+[GitHub Releases](https://github.com/shiena/godot-plateau/releases)で、用途に合わせてZIPを1つ選びます。
+
+| ZIP | 使い方 |
+| --- | --- |
+| `godot-plateau-vX.Y.Z.zip` | アドオン単体です。展開した `godot-plateau/addons/plateau/` を既存のプロジェクトの `res://addons/plateau/` にコピーし、［プロジェクト設定］の［プラグイン］でPLATEAU SDKを有効にします。 |
+| `godot-plateau-demo-vX.Y.Z.zip` | 同じアドオンと全サンプルを含む編集用プロジェクトです。展開したフォルダーの `project.godot` をGodot 4.8で開き、初回インポート後にF5を押すと西新宿の歩行デモが始まります。 |
+
+キャラクターとその画像はデモ版だけに含まれます。[素材の利用条件](project/samples/street_walk/CREDITS.md)を確認してください。
+
 ## 機能
 
 - CityGMLファイルの読み込み

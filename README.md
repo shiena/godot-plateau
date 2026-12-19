@@ -12,6 +12,17 @@
   <a href="./README.ja.md">日本語版 README</a>
 </p>
 
+## Release packages
+
+Choose one ZIP from [GitHub Releases](https://github.com/shiena/godot-plateau/releases).
+
+| ZIP | Usage |
+| --- | --- |
+| `godot-plateau-vX.Y.Z.zip` | Add-on only. Copy `godot-plateau/addons/plateau/` into your existing project at `res://addons/plateau/` and enable PLATEAU SDK in Project Settings → Plugins. |
+| `godot-plateau-demo-vX.Y.Z.zip` | Editable project with the same add-on and all samples. Extract the archive, open its `project.godot` in Godot 4.8 and press F5 after the first import to start the offline Nishi-Shinjuku walk. |
+
+Only the demo includes the characters and their textures. See the [asset credits and licenses](project/samples/street_walk/CREDITS.md).
+
 ## Features
 
 - Load CityGML files
