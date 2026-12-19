@@ -19,14 +19,14 @@ const LARGE_TILE_NODES := 128
 @export var threaded_loading := true
 @export_range(1,8) var parallel_reads := 2
 @export_range(1,8) var overview_reads := 4
-@export_range(1,8) var parallel_disposals := 6:
+@export_range(1,8) var parallel_disposals := 5:
 	set(value):
 		parallel_disposals = clampi(value, 1, 8)
 @export_range(100,50000) var unload_budget := 512
 var _retries := 0
 var _pending := {}
 var _ready_tiles := {}
-var _disposals: Array[Thread] = []
+var _disposals: Array[int] = []
 var _discard := []
 
 @export var near_distance := 500.0:
@@ -66,8 +66,8 @@ func finish_reads() -> void:
 		task.worker.wait_to_finish()
 	_pending.clear()
 	_ready_tiles.clear()
-	for worker in _disposals:
-		worker.wait_to_finish()
+	for task in _disposals:
+		WorkerThreadPool.wait_for_task_completion(task)
 	_disposals.clear()
 	_discard.clear()
 
@@ -200,18 +200,19 @@ static func _drop_references(batch: Array) -> void:
 
 func _pump_disposal() -> void:
 	for i in range(_disposals.size() - 1, -1, -1):
-		if not _disposals[i].is_alive():
-			_disposals[i].wait_to_finish()
+		if WorkerThreadPool.is_task_completed(_disposals[i]):
+			WorkerThreadPool.wait_for_task_completion(_disposals[i])
 			_disposals.remove_at(i)
 	if not threaded_loading:
 		_discard.clear()
 		return
-	# Each worker owns a wrapper, never a live node or the shared queue.
+	# Only the task's private wrapper is cleared. Workers never touch
+	# live nodes or the shared queue.
 	while not _discard.is_empty() and _disposals.size() < parallel_disposals:
 		var batch := [_discard.pop_front()]
-		var worker := Thread.new()
-		if worker.start(_drop_references.bind(batch)) == OK:
-			_disposals.append(worker)
+		var task := WorkerThreadPool.add_task(_drop_references.bind(batch), false, "PLATEAU tile cleanup")
+		if task >= 0:
+			_disposals.append(task)
 		else:
 			_drop_references(batch)
 
@@ -288,7 +289,7 @@ func diagnostics() -> Dictionary:
 	result["retries"] = _retries
 	result["discard_batches"] = _discard.size()
 	result["disposing"] = not _disposals.is_empty()
-	result["disposal_workers"] = _disposals.size()
+	result["disposal_tasks"] = _disposals.size()
 	return result
 
 static func _load_scene(path: String) -> PackedScene:

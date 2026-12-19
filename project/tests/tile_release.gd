@@ -80,13 +80,13 @@ func _parallel_release() -> bool:
 	await process_frame
 	city.step()
 	var state: Dictionary = city.diagnostics()
-	var ok: bool = state.disposing and state.disposal_workers == 3
+	var ok: bool = state.disposing and state.disposal_tasks == 3
 	ok = ok and state.retiring == 7 and state.nodes == 14 and city.is_streaming()
 	for frame in 180:
 		await process_frame
 		city.step()
 		state = city.diagnostics()
-		ok = ok and state.disposal_workers <= 3 and state.discard_batches <= 3
+		ok = ok and state.disposal_tasks <= 3 and state.discard_batches <= 3
 		if not city.is_streaming():
 			break
 	ok = ok and city.get_child_count() == 0 and state.nodes == 0 and not state.disposing
@@ -122,7 +122,7 @@ func _mixed_release() -> bool:
 	ok = ok and city.usage().nodes == 158 and city.usage().tiles == 4
 	await process_frame
 	city.step()
-	ok = ok and city.diagnostics().disposal_workers == 2 and city.usage().nodes == 154
+	ok = ok and city.diagnostics().disposal_tasks == 2 and city.usage().nodes == 154
 	# Close while references are still in flight and more nodes await deletion.
 	city.clear_tiles()
 	await process_frame
