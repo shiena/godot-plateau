@@ -4,7 +4,19 @@ const Edit = preload("res://addons/plateau/plateau_tile_edit.gd")
 const Portable = preload("res://addons/plateau/plateau_portable.gd")
 
 func _init() -> void:
-	var city = load("res://district/city.tscn").instantiate()
+	var entry := "res://district/city.tscn"
+	var paths := OS.get_cmdline_user_args()
+	if paths.size() == 2:
+		entry = "res://lod3/city.tscn"
+		var writer := preload("res://addons/plateau/plateau_tile_writer.gd").new()
+		var options := PLATEAUMeshExtractOptions.new()
+		options.min_lod = 3
+		options.max_lod = 3
+		options.export_appearance = false
+		if (await writer.convert(paths,entry,options)) != OK:
+			quit(1)
+			return
+	var city = load(entry).instantiate()
 	var org: String = city.tile_path(city.catalog.tiles[0])
 	var sibling: String = city.tile_path(city.catalog.tiles[1])
 	var orig_sha := FileAccess.get_sha256(org)

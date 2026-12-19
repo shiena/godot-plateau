@@ -8,6 +8,7 @@ var ok := true
 var peak_nodes := 0
 var peak_tiles := 0
 var video := 0
+var max_frame_usec := 0
 
 func _init() -> void:
 	_run.call_deferred()
@@ -27,8 +28,12 @@ func _ids(block: Node) -> Dictionary:
 func _move(target: Vector3) -> void:
 	camera.position = target
 	city.update_position(target)
+	var previous := Time.get_ticks_usec()
 	for frame in 160:
 		await process_frame
+		var now := Time.get_ticks_usec()
+		max_frame_usec = maxi(max_frame_usec, now - previous)
+		previous = now
 		var usage: Dictionary = city.usage()
 		peak_tiles = maxi(usage.tiles, peak_tiles)
 		peak_nodes = maxi(usage.nodes, peak_nodes)
@@ -50,7 +55,9 @@ func _move(target: Vector3) -> void:
 		print("at ", target, " count=",ids.size(), " usage=",city.usage())
 
 func _run() -> void:
-	var path := OS.get_cmdline_user_args()[0]
+	var started := Time.get_ticks_msec()
+	var args := OS.get_cmdline_user_args()
+	var path := args[0]
 	city = load(path).instantiate()
 	city.auto_update = false
 	city.max_tiles = 72
@@ -66,8 +73,10 @@ func _run() -> void:
 	var overview := station + Vector3.UP * 6500
 	print("station=", station, " generation=",city.directory)
 	await _move(overview)
+	print("overview_ms_including_ID_check=", Time.get_ticks_msec()-started, " usage=",city.usage())
+	max_frame_usec = 0
 	var base: Dictionary = city.usage()
-	for i in 10:
+	for i in (maxi(1,int(args[1])) if args.size() > 1 else 10):
 		for point in [station, station + Vector3.RIGHT*1300, station + Vector3(-1100,0,900), station, overview]:
 			await _move(point)
 			if not ok:
@@ -77,7 +86,7 @@ func _run() -> void:
 		if not ok:
 			break
 	print("peak_tiles=",peak_tiles," peak_nodes=",peak_nodes," static_peak=",OS.get_static_memory_peak_usage(),
-		" video_peak=",video, " ok=",ok)
+		" video_peak=",video, " longest_frame_us=",max_frame_usec, " ok=",ok)
 	city.free()
 	camera.free()
 	quit(0 if ok else 1)
