@@ -9,6 +9,10 @@
   国土交通省が提供する3D都市モデル（CityGML）をGodotで利用できます。
 </p>
 
+[![PLATEAU SDK for Godotで西新宿の歩道を歩く様子](https://i.ytimg.com/vi/HjHKdD_XMuk/maxresdefault.jpg)](https://youtu.be/HjHKdD_XMuk)
+
+[▶ YouTubeで西新宿の歩行デモを見る（30秒）](https://youtu.be/HjHKdD_XMuk)
+
 ## リリース版を使う
 
 [GitHub Releases](https://github.com/shiena/godot-plateau/releases)で、用途に合わせてZIPを1つ選びます。
@@ -246,6 +250,8 @@ var mesh := model.generate_mesh()
 `project/samples/` ディレクトリにSDKの機能を示すサンプルシーンがあります。
 
 ### 西新宿の歩行デモ
+
+[GobotとSophiaの歩行とダッシュを動画で見る（YouTube）](https://youtu.be/HjHKdD_XMuk)
 
 Godot 4.8で [street_walk.tscn](project/samples/street_walk/street_walk.tscn) を開き、F6を押します。Gobotが[西新宿の約1kmの経路](docs/street-walk.ja.md#周回経路)を自動で周回し、カメラは顔と全身が見える斜め前から追従します。**S** でGobotとSophiaを切り替えられます。**Tab** で建物の案内、輪郭、操作ガイドの表示と非表示を切り替えます。**Space** で歩きとダッシュを切り替え、Pで一時停止と再開、Cで視点変更ができます。**L** または画面下の言語ボタンで、建物の案内と操作ガイドを日本語と英語で切り替えられます。右上に建物の名称や町名などを表示し、対象の建物を水色の輪郭で示します。[地物のハイライト](docs/landmarks.ja.md)はSDKからも利用できます。街区は変換済みで、追加のダウンロードは不要です。
 

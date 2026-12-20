@@ -12,6 +12,10 @@
   <a href="./README.ja.md">日本語版 README</a>
 </p>
 
+[![PLATEAU SDK for Godot walk demo on a sidewalk in Nishi-Shinjuku, Tokyo](https://i.ytimg.com/vi/HjHKdD_XMuk/maxresdefault.jpg)](https://youtu.be/HjHKdD_XMuk)
+
+[▶ Watch the 30-second Nishi-Shinjuku walk demo on YouTube](https://youtu.be/HjHKdD_XMuk)
+
 ## Release packages
 
 Choose one ZIP from [GitHub Releases](https://github.com/shiena/godot-plateau/releases).
@@ -247,6 +251,8 @@ See the [road editing tests](project/tests/road_edit.gd) for lane, sidewalk and 
 The `project/samples/` directory contains example scenes demonstrating SDK features.
 
 ### Walk through Nishi-Shinjuku
+
+[Watch Gobot and Sophia walk and run (YouTube)](https://youtu.be/HjHKdD_XMuk)
 
 Open [street_walk.tscn](project/samples/street_walk/street_walk.tscn) in Godot 4.8. Press **F6** to follow Gobot on a continuous 1 km loop through Nishi-Shinjuku, Tokyo. Press **S** to switch between Gobot and Sophia. Press **Tab** to hide or show the landmark panel, building outline and controls. The camera faces the character by default. Press **Space** to toggle between walking and running, **P** to pause or resume, and **C** to change views. Press **L** or click the language button at the bottom to switch landmark details and controls between Japanese and English. The panel shows nearby landmarks and highlights the selected building with a cyan outline. The sample includes a converted city block and runs offline. See [feature highlighting](docs/landmarks.ja.md) for an example of selecting a GML ID in a merged mesh.
 
