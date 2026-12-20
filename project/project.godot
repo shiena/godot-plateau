@@ -17,7 +17,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="PLATEAU SDK for Godot - Demo"
 config/description="Demo project for PLATEAU SDK GDExtension"
 run/main_scene="res://samples/dataset_sample.tscn"
-config/features=PackedStringArray("4.5", "Forward Plus")
+config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
 [editor_plugins]
